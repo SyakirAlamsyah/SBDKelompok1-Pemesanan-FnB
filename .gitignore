@@ -1,0 +1,16 @@
+# File penilaian (tidak ikut di-commit ke repo)
+RUBRIK PENILAIAN PRESENTASI KELOMPOK.pdf
+
+# Environment dan rahasia lokal
+.env
+.env.*
+!.env.example
+
+# File sistem operasi
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Log dan file sementara
+*.log
+*.tmp
