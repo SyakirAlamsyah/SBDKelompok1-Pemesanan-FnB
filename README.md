@@ -21,7 +21,7 @@ Silakan lengkapi kolom PIC sesuai pembagian final kelompok.
 
 | Area | Fokus Utama | PIC |
 | --- | --- | --- |
-| 1. System Analysis | Latar belakang, masalah, tujuan, scope, aktor, kebutuhan fungsional & non-fungsional, business rules, use case, activity diagram, user flow | [TBD] |
+| 1. System Analysis | Latar belakang, masalah, tujuan, scope, aktor, kebutuhan fungsional & non-fungsional, business rules, use case, activity diagram, user flow | FILA |
 | 2. System Design | UI/UX, wireframe, arsitektur sistem, tech stack, perancangan modul, desain API (jika diperlukan), hak akses pengguna | [TBD] |
 | 3. Database Design | Entitas & atribut, ERD, relational schema, normalisasi (1NF, 2NF, 3NF), PK & FK, data dictionary, tipe data & constraint | [TBD] |
 | 4. Database Implementation | Pembuatan database, tabel & relasi, data dummy, CRUD, query JOIN, query agregasi, query laporan transaksi | [TBD] |
