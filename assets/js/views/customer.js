@@ -8,13 +8,11 @@ import {
   escapeHtml,
   formatRupiah,
   formatDateId,
-  buildWaLink,
   orderStatusMeta,
   storePaymentLabel,
   renderProductVisual,
   renderQrisVisual,
   renderBrandLogo,
-  iconWa,
   iconSearch,
 } from '../utils.js';
 
@@ -540,9 +538,6 @@ function renderOrderSuccessView() {
   if (!order) {
     return renderTrackView();
   }
-  const storeWa = order.store?.phone_wa || '081355501122';
-  const waMsg = `Halo ${order.store?.name || 'kak'}, saya ${order.buyer_name} baru membuat pesanan #${order.order_code} senilai ${formatRupiah(order.total_amount)} (${order.delivery_method === 'meetup' ? 'Meet-up' : 'Delivery'} di ${order.meetup_point}, bayar ${order.payment_method.toUpperCase()}). Mohon dikonfirmasi ya!`;
-  const waUrl = buildWaLink(storeWa, waMsg);
 
   return `
     <section class="section-block">
@@ -550,8 +545,7 @@ function renderOrderSuccessView() {
         <div class="track-layout">
           <div class="surface surface-pad-lg flex-col gap-4">
             <div class="flex items-center justify-between gap-2">
-              <span class="badge badge--pending">Menunggu Verifikasi</span>
-              <button type="button" class="btn btn-ghost btn-sm" data-action="cust-nav" data-tab="catalog">Kembali ke Katalog</button>
+              <span class="badge badge--pending">Menunggu Konfirmasi</span>
             </div>
             <div>
               <h1 class="text-2xl fw-700">Pesanan Berhasil Dibuat</h1>
@@ -589,9 +583,14 @@ function renderOrderSuccessView() {
               </div>
             </div>
 
-            <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-lg w-full">
-              ${iconWa(18)} Konfirmasi ke Penjual via WhatsApp (wa.me)
-            </a>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-primary btn-lg flex-1" data-action="quick-track-code" data-code="${escapeHtml(order.order_code)}">
+                Lacak Status Pesanan
+              </button>
+              <button type="button" class="btn btn-secondary btn-lg flex-1" data-action="cust-nav" data-tab="catalog">
+                Kembali ke Katalog
+              </button>
+            </div>
           </div>
 
           <div class="flex-col gap-4">

@@ -290,7 +290,7 @@ function renderUiShowcaseModal() {
               <button type="button" class="btn btn-primary btn-sm">Buat Pesanan</button>
               <button type="button" class="btn btn-secondary btn-sm">Lihat Detail</button>
               <button type="button" class="btn btn-danger btn-sm">Tolak Pesanan</button>
-              <button type="button" class="btn btn-wa btn-sm">Hubungi via WhatsApp (wa.me)</button>
+              <button type="button" class="btn btn-wa btn-sm">Hubungi Pembeli</button>
             </div>
           </div>
 

@@ -70,7 +70,7 @@ function renderAuthView() {
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="reg-wa">Nomor WhatsApp Aktif *</label>
-                  <input class="input" id="reg-wa" name="phone_wa" type="tel" required placeholder="08xxxxxxxxxx (digunakan untuk tombol wa.me)" />
+                  <input class="input" id="reg-wa" name="phone_wa" type="tel" required placeholder="08xxxxxxxxxx" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="reg-pass">Kata Sandi *</label>
@@ -280,8 +280,8 @@ function renderStoresTab(activeStore) {
             </div>
             <div class="form-group">
               <label class="form-label" for="st-wa">Nomor WhatsApp Toko *</label>
-              <input class="input" id="st-wa" name="phone_wa" required placeholder="08xxxxxxxxxx (untuk tombol wa.me pembeli)" value="${escapeHtml(editingStore?.phone_wa || state.user.phone_wa || '')}" />
-              <span class="form-hint">Digunakan langsung pada tombol konfirmasi WhatsApp pembeli.</span>
+              <input class="input" id="st-wa" name="phone_wa" required placeholder="08xxxxxxxxxx" value="${escapeHtml(editingStore?.phone_wa || state.user.phone_wa || '')}" />
+              <span class="form-hint">Digunakan sebagai kontak resmi toko dan koordinasi pesanan.</span>
             </div>
           </div>
 
@@ -564,7 +564,7 @@ function renderOrdersTab(activeStore) {
                       <button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-order-id="${o.id}" data-status="completed">Tandai Selesai</button>
                     ` : ''}
                     <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">
-                      ${iconWa(14)} Chat WA (wa.me)
+                      ${iconWa(14)} Hubungi Pembeli
                     </a>
                   </div>
 
