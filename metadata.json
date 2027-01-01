@@ -1,0 +1,6 @@
+{
+  "name": "Danusaurus — Marketplace Danusan Kampus",
+  "description": "Marketplace danusan makanan & minuman organisasi kampus dengan portal Pembeli tanpa login, portal Penjual multi-toko, dan panel Admin verifikasi toko.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

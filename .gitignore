@@ -1,5 +1,14 @@
-# File penilaian (tidak ikut di-commit ke repo)
+# File penilaian dan referensi internal (tidak ikut di-commit ke repo)
 RUBRIK PENILAIAN PRESENTASI KELOMPOK.pdf
+Danusaurus.pdf
+INSPIRASI DESAIN/
+danusaurus-—-marketplace-danusan-kampus/
+
+# Dependencies dan hasil build
+node_modules/
+dist/
+build/
+coverage/
 
 # Environment dan rahasia lokal
 .env
