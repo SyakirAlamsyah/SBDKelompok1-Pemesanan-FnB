@@ -1,16 +1,18 @@
 /**
- * Danusaurus — Seller Portal (Auth + Multi-Toko Dashboard)
- * Referensi: seller_portal_89dcf7dc.pdf
+ * Danusaurus — Seller Portal (Auth + Multi-Toko CRUD)
+ * Selaras tabel: seller, toko, produk, pesanan, detail_pesanan
  */
 
+import { API_CONFIG } from '../api.js';
 import { state } from '../state.js';
 import {
   escapeHtml,
   formatRupiah,
   formatDateId,
   buildWaLink,
-  storeStatusMeta,
-  orderStatusMeta,
+  statusVerifikasiMeta,
+  statusPesananMeta,
+  statusProdukMeta,
   renderProductVisual,
   renderProofSampleSvg,
   renderBrandLogo,
@@ -37,14 +39,14 @@ function renderAuthView() {
             <div>
               <h1>Mulai berjualan danusan untuk organisasi kampusmu</h1>
               <p class="mt-3 text-sm" style="color:rgba(255,255,255,0.82);line-height:1.6;">
-                Pembeli bisa memesan tanpa login. Akun hanya diwajibkan bagi Mahasiswa Penjual dan Admin pengelola marketplace.
+                Pembeli memesan tanpa akun. Akun hanya diperlukan untuk Mahasiswa Penjual (tabel <code>seller</code>) dan Admin kampus (tabel <code>admin</code>).
               </p>
             </div>
             <div class="auth-steps">
-              <div class="auth-step">1. Buat akun penjual dengan registrasi sederhana (nama, email, No. WA, password).</div>
-              <div class="auth-step">2. Ajukan satu atau beberapa toko dengan mencantumkan organisasi penaung.</div>
-              <div class="auth-step">3. Unggah Surat Rekomendasi / Izin Berjualan untuk diverifikasi oleh Admin.</div>
-              <div class="auth-step">4. Setelah disetujui Admin, toko langsung tayang di katalog dan siap menerima pesanan COD maupun QRIS.</div>
+              <div class="auth-step">1. Registrasi penjual wajib NIM, Nama, Email, No. HP, Fakultas/Prodi, dan Password.</div>
+              <div class="auth-step">2. Satu penjual dapat mengajukan banyak toko (<code>id_seller</code> multi-toko).</div>
+              <div class="auth-step">3. Unggah <code>file_surat_izin</code> dan lengkapi info organisasi untuk diverifikasi Admin.</div>
+              <div class="auth-step">4. Setelah <code>Disetujui</code>, produk aktif berstok &gt; 0 langsung tampil di katalog pembeli.</div>
             </div>
           </section>
 
@@ -58,19 +60,31 @@ function renderAuthView() {
               <form id="seller-register-form" class="flex-col gap-3">
                 <div>
                   <h2 class="text-xl fw-700">Registrasi Akun Penjual</h2>
-                  <p class="text-xs text-muted mt-1">Verifikasi status mahasiswa dilakukan Admin saat memeriksa Surat Rekomendasi.</p>
+                  <p class="text-xs text-muted mt-1">Kolom sesuai tabel <code>seller</code> di <code>db_danusaurus</code>.</p>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label class="form-label" for="reg-nim">NIM *</label>
+                    <input class="input font-mono" id="reg-nim" name="nim" required placeholder="20250104" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="reg-name">Nama Seller *</label>
+                    <input class="input" id="reg-name" name="nama_seller" required placeholder="Nama lengkap mahasiswa" />
+                  </div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label class="form-label" for="reg-email">Email *</label>
+                    <input class="input" id="reg-email" name="email" type="email" required placeholder="nama@kampus.ac.id" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="reg-hp">No. HP / WA *</label>
+                    <input class="input" id="reg-hp" name="no_hp" type="tel" required placeholder="0852xxxxxxxx" />
+                  </div>
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="reg-name">Nama Lengkap *</label>
-                  <input class="input" id="reg-name" name="name" required placeholder="Masukkan nama lengkap mahasiswa" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="reg-email">Email *</label>
-                  <input class="input" id="reg-email" name="email" type="email" required placeholder="nama@kampus.ac.id" />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="reg-wa">Nomor WhatsApp Aktif *</label>
-                  <input class="input" id="reg-wa" name="phone_wa" type="tel" required placeholder="08xxxxxxxxxx" />
+                  <label class="form-label" for="reg-fakultas">Fakultas / Prodi *</label>
+                  <input class="input" id="reg-fakultas" name="fakultas_prodi" required placeholder="FTEN / Teknik Informatika" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="reg-pass">Kata Sandi *</label>
@@ -82,11 +96,11 @@ function renderAuthView() {
               <form id="seller-login-form" class="flex-col gap-3">
                 <div>
                   <h2 class="text-xl fw-700">Masuk ke Dashboard</h2>
-                  <p class="text-xs text-muted mt-1">Gunakan akun penjual mahasiswa atau akun Admin verifikasi kampus.</p>
+                  <p class="text-xs text-muted mt-1">Gunakan email/NIM (Seller) atau email/username (Admin).</p>
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="log-email">Email *</label>
-                  <input class="input" id="log-email" name="email" type="email" required placeholder="rizky.p@kampus.ac.id" />
+                  <label class="form-label" for="log-id">Email / NIM / Username *</label>
+                  <input class="input" id="log-id" name="identifier" required placeholder="nanda@kampus.ac.id" />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="log-pass">Kata Sandi *</label>
@@ -95,11 +109,12 @@ function renderAuthView() {
                 <button type="submit" class="btn btn-primary btn-lg w-full mt-2">Masuk</button>
 
                 <div class="mt-3" style="padding-top:14px;border-top:1px solid var(--border-hairline);">
-                  <div class="text-xs fw-600 text-muted mb-2">Akses cepat akun demo (password: <code>password123</code>):</div>
+                  <div class="text-xs fw-600 text-muted mb-2">Akses cepat data <code>02_seed.sql</code> (sandi demo: <code>password123</code>):</div>
                   <div class="flex gap-2 flex-wrap">
-                    <button type="button" class="btn btn-secondary btn-sm" data-action="demo-login" data-email="rizky.p@kampus.ac.id">Rizky (Seller · 3 toko)</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-action="demo-login" data-email="salsa.a@kampus.ac.id">Salsa (Seller)</button>
-                    <button type="button" class="btn btn-soft btn-sm" data-action="demo-login" data-email="admin@danusaurus.id">Admin Kampus</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="demo-login" data-id="nanda@kampus.ac.id">Nanda (2 toko)</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="demo-login" data-id="alya@kampus.ac.id">Alya (Menunggu)</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="demo-login" data-id="dimas@kampus.ac.id">Dimas (Ditolak)</button>
+                    <button type="button" class="btn btn-soft btn-sm" data-action="demo-login" data-id="rina_admin">Admin Rina</button>
                   </div>
                 </div>
               </form>
@@ -111,17 +126,17 @@ function renderAuthView() {
   `;
 }
 
-function getActiveStore() {
+function getActiveToko() {
   return (
-    state.sellerStores.find((s) => Number(s.id) === Number(state.activeStoreId)) ||
-    state.sellerStores[0] ||
+    state.sellerTokoList.find((t) => Number(t.id_toko) === Number(state.activeTokoId)) ||
+    state.sellerTokoList[0] ||
     null
   );
 }
 
-function renderSidebar(activeStore) {
-  const pendingCount = state.sellerOrders.filter((o) => o.status === 'pending').length;
-  const statusInfo = activeStore ? storeStatusMeta(activeStore.verification_status) : null;
+function renderSidebar(activeToko) {
+  const pendingCount = state.sellerPesananList.filter((ps) => ps.status_pesanan === 'Menunggu Konfirmasi').length;
+  const st = activeToko ? statusVerifikasiMeta(activeToko.status_verifikasi) : null;
   return `
     ${state.mobileSidebarOpen ? `<div class="sidebar-backdrop" data-action="toggle-sidebar"></div>` : ''}
     <aside class="sidebar ${state.mobileSidebarOpen ? 'is-open' : ''}">
@@ -133,31 +148,27 @@ function renderSidebar(activeStore) {
         </span>
       </div>
 
-      ${state.sellerStores.length > 0 ? `
+      ${state.sellerTokoList.length > 0 ? `
         <div class="sidebar-store-switcher">
-          <label class="text-xs fw-700 text-amber" for="seller-store-select">Toko Aktif (Pilih Toko)</label>
+          <label class="text-xs fw-700 text-amber" for="seller-store-select">Toko Aktif (Multi-Toko)</label>
           <select id="seller-store-select" class="select" style="height:36px;font-weight:600;font-size:0.82rem;">
-            ${state.sellerStores
+            ${state.sellerTokoList
               .map(
-                (s) => `
-                <option value="${s.id}" ${activeStore && Number(s.id) === Number(activeStore.id) ? 'selected' : ''}>
-                  ${escapeHtml(s.name)}
-                </option>
-              `
+                (t) => `<option value="${t.id_toko}" ${activeToko && Number(t.id_toko) === Number(activeToko.id_toko) ? 'selected' : ''}>${escapeHtml(t.nama_toko)}</option>`
               )
               .join('')}
           </select>
-          ${activeStore ? `<span class="text-xs text-muted">Status: <strong>${statusInfo.label}</strong> &nbsp;|&nbsp; ${escapeHtml(activeStore.org_type)}</span>` : ''}
+          ${activeToko ? `<span class="text-xs text-muted">Status: <strong>${st.label}</strong></span>` : ''}
         </div>
       ` : ''}
 
       <div>
         <div class="sidebar-section-label">Toko &amp; Produk</div>
         <nav class="sidebar-nav">
-          <button type="button" class="sidebar-link ${state.sellerTab === 'stores' ? 'is-active' : ''}" data-action="seller-nav" data-tab="stores">
+          <button type="button" class="sidebar-link ${state.sellerTab === 'toko' ? 'is-active' : ''}" data-action="seller-nav" data-tab="toko">
             <span>Daftar Toko &amp; Pengajuan</span>
           </button>
-          <button type="button" class="sidebar-link ${state.sellerTab === 'products' ? 'is-active' : ''}" data-action="seller-nav" data-tab="products">
+          <button type="button" class="sidebar-link ${state.sellerTab === 'produk' ? 'is-active' : ''}" data-action="seller-nav" data-tab="produk">
             <span>Kelola Produk &amp; Stok</span>
           </button>
         </nav>
@@ -166,11 +177,11 @@ function renderSidebar(activeStore) {
       <div>
         <div class="sidebar-section-label">Operasional</div>
         <nav class="sidebar-nav">
-          <button type="button" class="sidebar-link ${state.sellerTab === 'orders' ? 'is-active' : ''}" data-action="seller-nav" data-tab="orders">
+          <button type="button" class="sidebar-link ${state.sellerTab === 'pesanan' ? 'is-active' : ''}" data-action="seller-nav" data-tab="pesanan">
             <span>Pesanan Masuk</span>
             ${pendingCount > 0 ? `<span class="badge badge--pending">${pendingCount}</span>` : ''}
           </button>
-          <button type="button" class="sidebar-link ${state.sellerTab === 'report' ? 'is-active' : ''}" data-action="seller-nav" data-tab="report">
+          <button type="button" class="sidebar-link ${state.sellerTab === 'laporan' ? 'is-active' : ''}" data-action="seller-nav" data-tab="laporan">
             <span>Laporan Penjualan</span>
           </button>
         </nav>
@@ -178,8 +189,8 @@ function renderSidebar(activeStore) {
 
       <div class="sidebar-footer">
         <div>
-          <div class="text-sm fw-700">${escapeHtml(state.user.name)}</div>
-          <div class="text-xs text-muted">${state.sellerStores.length} toko terdaftar</div>
+          <div class="text-sm fw-700">${escapeHtml(state.user.nama_seller)}</div>
+          <div class="text-xs text-muted">NIM ${escapeHtml(state.user.nim)} · ${state.sellerTokoList.length} toko</div>
         </div>
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary btn-sm flex-1" data-action="goto-portal" data-portal="customer">Katalog</button>
@@ -190,55 +201,49 @@ function renderSidebar(activeStore) {
   `;
 }
 
-function renderStoresTab(activeStore) {
-  const editingStore = state.editingStoreId
-    ? state.sellerStores.find((s) => Number(s.id) === Number(state.editingStoreId))
+function renderTokoTab(activeToko) {
+  const editing = state.editingTokoId
+    ? state.sellerTokoList.find((t) => Number(t.id_toko) === Number(state.editingTokoId))
     : null;
-  const showForm = state.showStoreForm || Boolean(editingStore) || state.sellerStores.length === 0;
+  const showForm = state.showTokoForm || Boolean(editing) || state.sellerTokoList.length === 0;
 
   return `
     <div class="workspace-head">
       <div>
         <h1 class="text-2xl fw-700">Daftar Toko Saya (Multi-Toko)</h1>
-        <p class="text-sm text-muted mt-1">Satu akun mahasiswa dapat mengelola lebih dari satu toko. Toko baru beroperasi setelah disetujui Admin.</p>
+        <p class="text-sm text-muted mt-1">Relasi 1 <code>seller</code> : N <code>toko</code> melalui <code>id_seller</code>.</p>
       </div>
       <button type="button" class="btn btn-primary" data-action="new-store-form">+ Ajukan Toko Baru</button>
     </div>
 
-    ${state.sellerStores.length > 0 ? `
+    ${state.sellerTokoList.length > 0 ? `
       <div class="seller-stores-grid mb-6">
-        ${state.sellerStores
-          .map((s) => {
-            const st = storeStatusMeta(s.verification_status);
-            const isAct = activeStore && Number(activeStore.id) === Number(s.id);
+        ${state.sellerTokoList
+          .map((t) => {
+            const st = statusVerifikasiMeta(t.status_verifikasi);
+            const isAct = activeToko && Number(activeToko.id_toko) === Number(t.id_toko);
             return `
-              <article class="seller-store-card ${isAct ? 'is-active' : ''} ${s.verification_status === 'rejected' ? 'is-rejected' : ''}">
+              <article class="seller-store-card ${isAct ? 'is-active' : ''} ${t.status_verifikasi === 'Ditolak' ? 'is-rejected' : ''}">
                 <div class="flex items-center justify-between gap-2">
                   <span class="badge ${st.cls}">${st.label}</span>
-                  <span class="text-xs text-muted">${escapeHtml(s.org_type)}</span>
+                  <span class="text-xs text-muted font-mono">id_toko: ${t.id_toko}</span>
                 </div>
-                <h2 class="text-base fw-700 mt-1">${escapeHtml(s.name)}</h2>
-                <p class="text-xs text-muted">Organisasi: ${escapeHtml(s.org_name)}</p>
-                <p class="text-xs text-muted">${s.qris_image_url ? 'QRIS Toko: Terunggah' : 'QRIS: Belum diunggah (COD saja)'} &nbsp;|&nbsp; ${s.menu_count || 0} Produk</p>
+                <h2 class="text-base fw-700 mt-1">${escapeHtml(t.nama_toko)}</h2>
+                <p class="text-xs text-muted"><strong>${escapeHtml(t.nama_organisasi)}</strong> — ${escapeHtml(t.info_organisasi)}</p>
+                <p class="text-xs text-muted">Surat Izin: <code>${escapeHtml(t.file_surat_izin)}</code> · ${t.jumlah_produk || 0} Produk</p>
 
-                ${s.verification_status === 'rejected' ? `
+                ${t.status_verifikasi === 'Ditolak' ? `
                   <div class="admin-note-box mt-1">
-                    <strong>Catatan Admin:</strong> ${escapeHtml(s.admin_note || 'Dokumen belum sesuai.')}
+                    <strong>Catatan Admin:</strong> ${escapeHtml(t.catatan_admin || 'Dokumen belum lengkap.')}
                   </div>
                 ` : ''}
 
-                ${s.verification_status === 'pending' ? `
-                  <p class="text-xs text-amber mt-1">Surat rekomendasi sedang diperiksa Admin. Menu produk terkunci hingga disetujui.</p>
-                ` : ''}
-
-                <div class="mt-auto pt-2 flex gap-2 flex-wrap" style="margin-top:auto;padding-top:8px;">
-                  ${s.verification_status === 'approved' ? `
-                    <button type="button" class="btn btn-primary btn-sm" data-action="manage-store" data-store-id="${s.id}">Kelola Produk &amp; Pesanan</button>
-                  ` : s.verification_status === 'rejected' ? `
-                    <button type="button" class="btn btn-danger btn-sm" data-action="edit-store" data-store-id="${s.id}">Perbaiki &amp; Ajukan Ulang</button>
-                  ` : `
-                    <button type="button" class="btn btn-secondary btn-sm" data-action="edit-store" data-store-id="${s.id}">Lihat Detail Pengajuan</button>
-                  `}
+                <div class="flex gap-2 flex-wrap" style="margin-top:auto;padding-top:8px;">
+                  ${t.status_verifikasi === 'Disetujui'
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-action="manage-store" data-id-toko="${t.id_toko}">Kelola Produk &amp; Pesanan</button>`
+                    : t.status_verifikasi === 'Ditolak'
+                      ? `<button type="button" class="btn btn-danger btn-sm" data-action="edit-store" data-id-toko="${t.id_toko}">Perbaiki &amp; Ajukan Ulang</button>`
+                      : `<button type="button" class="btn btn-secondary btn-sm" data-action="edit-store" data-id-toko="${t.id_toko}">Lihat / Revisi</button>`}
                 </div>
               </article>
             `;
@@ -249,61 +254,59 @@ function renderStoresTab(activeStore) {
 
     ${showForm ? `
       <section class="surface surface-pad-lg" id="store-form-section">
-        <h2 class="text-lg fw-700 mb-1">${editingStore ? `Revisi Pengajuan: ${escapeHtml(editingStore.name)}` : 'Form Pengajuan / Revisi Pendaftaran Toko'}</h2>
-        <p class="text-xs text-muted mb-4">Lengkapi informasi organisasi penaung dan unggah Surat Rekomendasi / Izin Berjualan (PDF/JPG maks 5MB).</p>
+        <h2 class="text-lg fw-700 mb-1">${editing ? `Revisi Toko: ${escapeHtml(editing.nama_toko)}` : 'Form Pengajuan Toko Baru'}</h2>
+        <p class="text-xs text-muted mb-4">Selaras kolom tabel <code>toko</code> (<code>nama_organisasi</code>, <code>info_organisasi</code>, <code>file_surat_izin</code>).</p>
 
         <form id="seller-store-form" class="flex-col gap-4">
-          <input type="hidden" name="id" value="${editingStore?.id || ''}" />
-          <div class="form-grid-3">
+          <input type="hidden" name="id_toko" value="${editing?.id_toko || ''}" />
+          <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="st-name">Nama Toko *</label>
-              <input class="input" id="st-name" name="name" required placeholder="Contoh: Kedai Saurus HMTI" value="${escapeHtml(editingStore?.name || '')}" />
+              <input class="input" id="st-name" name="nama_toko" required placeholder="Contoh: Danus HMTI" value="${escapeHtml(editing?.nama_toko || '')}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="st-org">Nama Organisasi / Instansi Penaung *</label>
-              <input class="input" id="st-org" name="org_name" required placeholder="Contoh: HMTI / BEM Fakultas" value="${escapeHtml(editingStore?.org_name || '')}" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="st-type">Jenis Organisasi *</label>
-              <select class="select" id="st-type" name="org_type" required>
-                ${['Himpunan', 'BEM', 'UKM', 'Kepanitiaan']
-                  .map((t) => `<option value="${t}" ${editingStore?.org_type === t ? 'selected' : ''}>${t}</option>`)
-                  .join('')}
-              </select>
+              <label class="form-label" for="st-kontak">Kontak Toko / WA *</label>
+              <input class="input" id="st-kontak" name="kontak_toko" required placeholder="0852xxxxxxxx" value="${escapeHtml(editing?.kontak_toko || state.user.no_hp || '')}" />
             </div>
           </div>
 
           <div class="form-grid-2">
             <div class="form-group">
-              <label class="form-label" for="st-desc">Deskripsi Singkat Toko *</label>
-              <textarea class="textarea" id="st-desc" name="description" required placeholder="Jelaskan menu yang dijual dan area operasional kampus">${escapeHtml(editingStore?.description || '')}</textarea>
+              <label class="form-label" for="st-org">Nama Organisasi *</label>
+              <input class="input" id="st-org" name="nama_organisasi" required placeholder="Contoh: HMTI / UKM Kewirausahaan" value="${escapeHtml(editing?.nama_organisasi || '')}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="st-wa">Nomor WhatsApp Toko *</label>
-              <input class="input" id="st-wa" name="phone_wa" required placeholder="08xxxxxxxxxx" value="${escapeHtml(editingStore?.phone_wa || state.user.phone_wa || '')}" />
-              <span class="form-hint">Digunakan sebagai kontak resmi toko dan koordinasi pesanan.</span>
+              <label class="form-label" for="st-info">Info Organisasi *</label>
+              <input class="input" id="st-info" name="info_organisasi" required placeholder="Contoh: Himpunan Mahasiswa Teknik Informatika" value="${escapeHtml(editing?.info_organisasi || '')}" />
             </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="st-desc">Deskripsi Toko</label>
+            <textarea class="textarea" id="st-desc" name="deskripsi_toko" placeholder="Snack dan minuman segar dana usaha organisasi...">${escapeHtml(editing?.deskripsi_toko || '')}</textarea>
           </div>
 
           <div class="form-grid-2">
             <div class="form-group">
-              <label class="form-label">Surat Rekomendasi / Izin Berjualan * ${editingStore ? '(Unggah ulang jika revisi)' : '(Wajib)'}</label>
-              <label class="dropzone" id="dz-permit">
-                <input type="file" name="permit_doc" id="st-permit-file" accept=".pdf,image/jpeg,image/png" ${editingStore ? '' : 'required'} />
+              <label class="form-label">File Surat Izin (<code>file_surat_izin</code>) ${editing ? '' : '*'}</label>
+              <label class="dropzone">
+                <input type="file" name="file_surat_izin" id="st-permit-file" accept=".pdf,image/jpeg,image/png" ${editing ? '' : 'required'} />
                 <span class="text-xs fw-700" id="st-permit-label">
-                  ${editingStore?.permit_doc_name ? `File tersimpan: ${escapeHtml(editingStore.permit_doc_name)} (klik untuk ganti)` : 'Unggah Surat Rekomendasi (PDF / JPG, maks 5MB)'}
+                  ${editing?.file_surat_izin ? `Tersimpan: ${escapeHtml(editing.file_surat_izin)} (klik untuk ganti)` : 'Unggah Surat Rekomendasi (PDF / JPG, maks 5MB)'}
                 </span>
               </label>
             </div>
-            <div class="form-group">
-              <label class="form-label">Gambar QRIS Statis Toko (Opsional — aktifkan bayar QRIS)</label>
-              <label class="dropzone" id="dz-qris">
-                <input type="file" name="qris_image" id="st-qris-file" accept="image/jpeg,image/png" />
-                <span class="text-xs fw-700" id="st-qris-label">
-                  ${editingStore?.qris_image_url ? 'QRIS terunggah (klik untuk ganti)' : 'Unggah Gambar QRIS Toko (PNG / JPG, maks 2MB)'}
-                </span>
-              </label>
-            </div>
+            ${API_CONFIG.ENABLE_OPTIONAL_QRIS ? `
+              <div class="form-group">
+                <label class="form-label">QRIS Statis Toko (Opsional / Kolom Migrasi)</label>
+                <label class="dropzone">
+                  <input type="file" name="qris_image" id="st-qris-file" accept="image/jpeg,image/png" />
+                  <span class="text-xs fw-700" id="st-qris-label">
+                    ${editing?.qris_image_url ? 'QRIS terunggah (klik untuk ganti)' : 'Unggah QRIS Statis (PNG/JPG maks 2MB)'}
+                  </span>
+                </label>
+              </div>
+            ` : ''}
           </div>
 
           <div class="flex justify-end gap-2">
@@ -316,45 +319,42 @@ function renderStoresTab(activeStore) {
   `;
 }
 
-function renderProductsTab(activeStore) {
-  if (!activeStore) {
-    return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Belum ada toko terdaftar</h2><p class="text-sm text-muted">Ajukan toko pertamamu di tab Daftar Toko &amp; Pengajuan.</p></div>`;
-  }
-  if (activeStore.verification_status !== 'approved') {
-    const st = storeStatusMeta(activeStore.verification_status);
+function renderProdukTab(activeToko) {
+  if (!activeToko) return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Ajukan toko terlebih dahulu.</h2></div>`;
+  if (activeToko.status_verifikasi !== 'Disetujui') {
+    const st = statusVerifikasiMeta(activeToko.status_verifikasi);
     return `
       <div class="workspace-head">
         <div>
-          <h1 class="text-2xl fw-700">Kelola Produk &amp; Stok: ${escapeHtml(activeStore.name)}</h1>
+          <h1 class="text-2xl fw-700">Kelola Produk: ${escapeHtml(activeToko.nama_toko)}</h1>
           <span class="badge ${st.cls} mt-2">${st.label}</span>
         </div>
       </div>
       <div class="state-card state-card--empty">
         <span class="state-kicker">Menu Terkunci</span>
-        <h2 class="text-lg fw-700">Toko ini belum dapat menambah produk</h2>
-        <p class="text-sm text-muted">Pengelolaan produk &amp; stok baru dibuka setelah Surat Rekomendasi toko disetujui oleh Admin.</p>
-        <button type="button" class="btn btn-secondary mt-2" data-action="seller-nav" data-tab="stores">Lihat Status Pengajuan</button>
+        <h2 class="text-lg fw-700">Toko belum berstatus Disetujui</h2>
+        <p class="text-sm text-muted">Pengelolaan produk hanya dibuka setelah Admin memverifikasi <code>file_surat_izin</code>.</p>
       </div>
     `;
   }
 
-  const editingProd = state.editingProductId
-    ? state.sellerProducts.find((p) => Number(p.id) === Number(state.editingProductId))
+  const editingProd = state.editingProdukId
+    ? state.sellerProdukList.find((p) => Number(p.id_produk) === Number(state.editingProdukId))
     : null;
 
   return `
     <div class="workspace-head">
       <div>
-        <h1 class="text-2xl fw-700">Kelola Produk &amp; Stok: ${escapeHtml(activeStore.name)}</h1>
-        <p class="text-sm text-muted mt-1">Stok otomatis berkurang saat checkout pembeli dan kembali otomatis jika pesanan ditolak.</p>
+        <h1 class="text-2xl fw-700">Kelola Produk &amp; Stok: ${escapeHtml(activeToko.nama_toko)}</h1>
+        <p class="text-sm text-muted mt-1">Kategori <code>ENUM('Makanan','Minuman')</code> · Status <code>ENUM('Aktif','Nonaktif')</code>.</p>
       </div>
       <button type="button" class="btn btn-primary" data-action="reset-product-form">+ Tambah Produk Baru</button>
     </div>
 
     <div class="seller-products-split">
       <div class="surface">
-        <div class="surface-pad flex items-center justify-between" style="padding-bottom:10px;">
-          <h2 class="text-base fw-700">Daftar Menu Toko (${state.sellerProducts.length})</h2>
+        <div class="surface-pad" style="padding-bottom:10px;">
+          <h2 class="text-base fw-700">Daftar Produk (${state.sellerProdukList.length})</h2>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -363,34 +363,34 @@ function renderProductsTab(activeStore) {
                 <th>Produk &amp; Kategori</th>
                 <th class="num">Harga</th>
                 <th class="num">Stok</th>
+                <th>Status</th>
                 <th class="num">Aksi</th>
               </tr>
             </thead>
             <tbody>
-              ${state.sellerProducts
+              ${state.sellerProdukList
                 .map((p) => {
-                  const isOut = Number(p.stock) <= 0;
+                  const st = statusProdukMeta(p.status_produk, p.stok);
                   return `
                     <tr>
                       <td>
                         <div class="flex items-center gap-3">
-                          <div class="cart-item__thumb">${renderProductVisual(p, p.name)}</div>
+                          <div class="cart-item__thumb">${renderProductVisual(p, p.nama_produk)}</div>
                           <div>
-                            <div class="fw-700 text-ink">${escapeHtml(p.name)}</div>
-                            <div class="text-xs text-muted">${escapeHtml(p.category?.name || '-')}</div>
+                            <div class="fw-700">${escapeHtml(p.nama_produk)}</div>
+                            <div class="text-xs text-muted">${escapeHtml(p.kategori)}</div>
                           </div>
                         </div>
                       </td>
-                      <td class="num fw-600">${formatRupiah(p.price)}</td>
-                      <td class="num">
-                        ${isOut
-                          ? `<span class="badge badge--rejected">0 (Habis)</span>`
-                          : `<span class="fw-600">${p.stock} ${escapeHtml(p.unit_label || 'porsi')}</span>`}
-                      </td>
+                      <td class="num fw-600">${formatRupiah(p.harga)}</td>
+                      <td class="num fw-600">${p.stok}</td>
+                      <td><span class="badge ${st.cls}">${st.label}</span></td>
                       <td class="num">
                         <div class="flex justify-end gap-1">
-                          <button type="button" class="btn btn-secondary btn-sm" data-action="edit-product" data-product-id="${p.id}">Edit</button>
-                          <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete-product" data-product-id="${p.id}">Hapus</button>
+                          <button type="button" class="btn btn-secondary btn-sm" data-action="edit-product" data-id-produk="${p.id_produk}">Edit</button>
+                          <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete-product" data-id-produk="${p.id_produk}" title="${p.has_orders ? 'Akan dinonaktifkan (soft delete FK RESTRICT)' : 'Hapus permanen'}">
+                            ${p.has_orders ? 'Nonaktifkan' : 'Hapus'}
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -403,67 +403,74 @@ function renderProductsTab(activeStore) {
       </div>
 
       <section class="surface surface-pad">
-        <h2 class="text-base fw-700 mb-3">${editingProd ? `Edit Produk: ${escapeHtml(editingProd.name)}` : 'Form Tambah / Edit Produk'}</h2>
+        <h2 class="text-base fw-700 mb-3">${editingProd ? `Edit: ${escapeHtml(editingProd.nama_produk)}` : 'Form Tambah / Edit Produk'}</h2>
         <form id="seller-product-form" class="flex-col gap-3">
-          <input type="hidden" name="id" value="${editingProd?.id || ''}" />
+          <input type="hidden" name="id_produk" value="${editingProd?.id_produk || ''}" />
 
-          <label class="dropzone dropzone--4x3" id="dz-product">
-            <input type="file" name="image" id="prod-img-file" accept="image/jpeg,image/png" />
-            <span class="text-xs fw-700 text-ink" id="prod-img-label">
-              ${editingProd ? 'Klik untuk ganti foto produk (4:3 · JPG/PNG)' : 'Upload Foto Produk 4:3 · JPG/PNG'}
+          <label class="dropzone dropzone--4x3">
+            <input type="file" name="foto_produk" id="prod-img-file" accept="image/jpeg,image/png" />
+            <span class="text-xs fw-700" id="prod-img-label">
+              ${editingProd ? 'Klik ganti foto produk (4:3 · JPG/PNG)' : 'Upload Foto Produk 4:3 (JPG/PNG)'}
             </span>
-            <span class="text-xs text-muted">Atau gunakan preset ilustrasi menu di bawah</span>
           </label>
 
           <div class="form-group">
-            <label class="form-label" for="prod-preset">Preset Ilustrasi Menu (jika tanpa foto)</label>
-            <select class="select" id="prod-preset" name="image_preset">
+            <label class="form-label" for="prod-preset">Preset Ilustrasi (bila tanpa upload)</label>
+            <select class="select" id="prod-preset" name="foto_preset">
               ${[
-                ['katsu', 'Nasi Katsu'],
-                ['risol', 'Risol Mayo'],
-                ['coffee', 'Es Kopi Susu'],
-                ['tea', 'Es Teh Manis'],
-                ['paket', 'Paket Hemat'],
-                ['bento', 'Bento Box'],
-                ['bread', 'Roti Bakar'],
-                ['snack', 'Snack Box'],
+                ['uploads/risol_mayo.jpg', 'Risol Mayo'],
+                ['uploads/es_teh.jpg', 'Es Teh Manis'],
+                ['uploads/nasi_bakar.jpg', 'Nasi Bakar'],
+                ['uploads/pudding.jpg', 'Pudding Coklat'],
+                ['uploads/kopi_susu.jpg', 'Es Kopi Susu'],
+                ['uploads/croissant.jpg', 'Croissant Coklat'],
+                ['uploads/matcha_latte.jpg', 'Matcha Latte'],
+                ['uploads/tahu_walik.jpg', 'Tahu Walik'],
               ]
-                .map(([val, lbl]) => `<option value="${val}" ${editingProd?.image_url === val ? 'selected' : ''}>${lbl}</option>`)
+                .map(([val, lbl]) => `<option value="${val}" ${editingProd?.foto_produk === val ? 'selected' : ''}>${lbl}</option>`)
                 .join('')}
             </select>
           </div>
 
           <div class="form-group">
             <label class="form-label" for="prod-name">Nama Produk *</label>
-            <input class="input" id="prod-name" name="name" required placeholder="Contoh: Nasi Katsu Sambal Matah" value="${escapeHtml(editingProd?.name || '')}" />
+            <input class="input" id="prod-name" name="nama_produk" required placeholder="Contoh: Risol Mayo" value="${escapeHtml(editingProd?.nama_produk || '')}" />
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="prod-cat">Kategori Produk *</label>
-            <select class="select" id="prod-cat" name="category_id" required>
-              ${state.categories
-                .map((c) => `<option value="${c.id}" ${Number(editingProd?.category_id) === Number(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`)
-                .join('')}
-            </select>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="prod-kat">Kategori *</label>
+              <select class="select" id="prod-kat" name="kategori" required>
+                <option value="Makanan" ${editingProd?.kategori === 'Makanan' ? 'selected' : ''}>Makanan</option>
+                <option value="Minuman" ${editingProd?.kategori === 'Minuman' ? 'selected' : ''}>Minuman</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prod-status">Status Produk *</label>
+              <select class="select" id="prod-status" name="status_produk" required>
+                <option value="Aktif" ${editingProd?.status_produk !== 'Nonaktif' ? 'selected' : ''}>Aktif</option>
+                <option value="Nonaktif" ${editingProd?.status_produk === 'Nonaktif' ? 'selected' : ''}>Nonaktif</option>
+              </select>
+            </div>
           </div>
 
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="prod-price">Harga (Rp) *</label>
-              <input class="input tabular-nums" id="prod-price" name="price" type="number" min="0" required value="${editingProd?.price ?? 18000}" />
+              <input class="input tabular-nums" id="prod-price" name="harga" type="number" min="0" required value="${editingProd?.harga ?? 10000}" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="prod-stock">Stok Tersedia *</label>
-              <input class="input tabular-nums" id="prod-stock" name="stock" type="number" min="0" required value="${editingProd?.stock ?? 15}" />
+              <label class="form-label" for="prod-stock">Stok *</label>
+              <input class="input tabular-nums" id="prod-stock" name="stok" type="number" min="0" required value="${editingProd?.stok ?? 15}" />
             </div>
           </div>
 
           <div class="form-group">
             <label class="form-label" for="prod-desc">Deskripsi Produk</label>
-            <textarea class="textarea" id="prod-desc" name="description" placeholder="Komposisi, porsi, atau catatan menu">${escapeHtml(editingProd?.description || '')}</textarea>
+            <textarea class="textarea" id="prod-desc" name="deskripsi_produk" placeholder="Komposisi, porsi, atau catatan menu">${escapeHtml(editingProd?.deskripsi_produk || '')}</textarea>
           </div>
 
-          <div class="flex gap-2 mt-1">
+          <div class="flex gap-2">
             <button type="submit" class="btn btn-primary flex-1">Simpan Produk</button>
             ${editingProd ? `<button type="button" class="btn btn-secondary" data-action="reset-product-form">Batal</button>` : ''}
           </div>
@@ -473,113 +480,108 @@ function renderProductsTab(activeStore) {
   `;
 }
 
-function renderOrdersTab(activeStore) {
-  if (!activeStore) return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Pilih atau ajukan toko terlebih dahulu.</h2></div>`;
+function renderPesananTab(activeToko) {
+  if (!activeToko) return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Pilih toko terlebih dahulu.</h2></div>`;
 
-  const counts = {
-    pending: state.sellerOrders.filter((o) => o.status === 'pending').length,
-    processing: state.sellerOrders.filter((o) => o.status === 'processing').length,
-    ready: state.sellerOrders.filter((o) => o.status === 'ready').length,
-    completed: state.sellerOrders.filter((o) => o.status === 'completed').length,
-    rejected: state.sellerOrders.filter((o) => o.status === 'rejected').length,
-  };
-
-  const tabs = [
-    ['pending', `Menunggu Konfirmasi (${counts.pending})`],
-    ['processing', `Diproses (${counts.processing})`],
-    ['ready', `Siap Meet-up / Delivery (${counts.ready})`],
-    ['completed', `Selesai (${counts.completed})`],
-    ['rejected', `Dibatalkan (${counts.rejected})`],
+  const statuses = [
+    'Menunggu Konfirmasi',
+    'Diproses',
+    'Siap Meet-up',
+    'Dalam Pengiriman',
+    'Selesai',
+    'Dibatalkan',
   ];
 
-  const filtered = state.sellerOrders.filter((o) => o.status === state.sellerOrderTab);
+  const filtered = state.sellerPesananList.filter((ps) => ps.status_pesanan === state.sellerOrderTab);
 
   return `
     <div class="workspace-head">
       <div>
-        <h1 class="text-2xl fw-700">Pesanan Masuk: ${escapeHtml(activeStore.name)}</h1>
-        <p class="text-sm text-muted mt-1">Verifikasi bukti QRIS pembeli, proses pesanan, atau tolak dengan alasan wajib agar stok kembali otomatis.</p>
+        <h1 class="text-2xl fw-700">Pesanan Masuk: ${escapeHtml(activeToko.nama_toko)}</h1>
+        <p class="text-sm text-muted mt-1">Kelola 6 nilai ENUM <code>status_pesanan</code> beserta <code>alasan_penolakan</code> saat Dibatalkan.</p>
       </div>
     </div>
 
     <div class="filter-tabs mb-4">
-      ${tabs
-        .map(
-          ([key, label]) => `
-          <button type="button" class="filter-tab ${state.sellerOrderTab === key ? 'is-active' : ''}" data-action="seller-order-tab" data-tab="${key}">
-            ${label}
-          </button>
-        `
-        )
+      ${statuses
+        .map((st) => {
+          const cnt = state.sellerPesananList.filter((ps) => ps.status_pesanan === st).length;
+          return `
+            <button type="button" class="filter-tab ${state.sellerOrderTab === st ? 'is-active' : ''}" data-action="seller-order-tab" data-tab="${escapeHtml(st)}">
+              ${escapeHtml(st)} (${cnt})
+            </button>
+          `;
+        })
         .join('')}
     </div>
 
     ${filtered.length === 0 ? `
       <div class="state-card state-card--empty">
         <span class="state-kicker">Kosong</span>
-        <h2 class="text-base fw-700">Belum ada pesanan pada tab ini</h2>
-        <p class="text-xs text-muted">Pesanan baru dari pembeli akan otomatis muncul di sini.</p>
+        <h2 class="text-base fw-700">Belum ada pesanan berstatus "${escapeHtml(state.sellerOrderTab)}"</h2>
       </div>
     ` : `
       <div class="flex-col gap-4">
         ${filtered
-          .map((o) => {
-            const meta = orderStatusMeta(o.status);
-            const waUrl = buildWaLink(o.buyer_wa, `Halo ${o.buyer_name}, ini dari ${activeStore.name} terkait pesanan #${o.order_code}.`);
-            const proofHtml = o.payment_proof_url === 'sample-qris'
-              ? renderProofSampleSvg(o.order_code, o.total_amount)
-              : o.payment_proof_url
-                ? `<img src="${escapeHtml(o.payment_proof_url)}" alt="Bukti QRIS #${escapeHtml(o.order_code)}" />`
-                : `<div class="text-xs text-muted">${o.payment_method === 'cod' ? 'Pembayaran COD (Tunai di tempat)' : 'Tidak ada bukti terlampir'}</div>`;
+          .map((ps) => {
+            const meta = statusPesananMeta(ps.status_pesanan);
+            const waUrl = buildWaLink(ps.no_wa_pembeli, `Halo ${ps.nama_pembeli}, ini dari ${activeToko.nama_toko} terkait pesanan ${ps.kode_pesanan}.`);
+            const proofHtml = ps.bukti_qris_url === 'sample-qris'
+              ? renderProofSampleSvg(ps.kode_pesanan, ps.total_harga)
+              : ps.bukti_qris_url
+                ? `<img src="${escapeHtml(ps.bukti_qris_url)}" alt="Bukti QRIS ${escapeHtml(ps.kode_pesanan)}" />`
+                : `<div class="text-xs text-muted">Tidak ada bukti QRIS opsional terlampir</div>`;
+
+            const nextStepBtn =
+              ps.status_pesanan === 'Menunggu Konfirmasi'
+                ? `<button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-id-pesanan="${ps.id_pesanan}" data-status="Diproses">Terima (Diproses)</button>`
+                : ps.status_pesanan === 'Diproses'
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-id-pesanan="${ps.id_pesanan}" data-status="${ps.metode_pengambilan === 'Delivery' ? 'Dalam Pengiriman' : 'Siap Meet-up'}">Tandai ${ps.metode_pengambilan === 'Delivery' ? 'Dalam Pengiriman' : 'Siap Meet-up'}</button>`
+                  : ps.status_pesanan === 'Siap Meet-up' || ps.status_pesanan === 'Dalam Pengiriman'
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-id-pesanan="${ps.id_pesanan}" data-status="Selesai">Tandai Selesai</button>`
+                    : '';
+
+            const canCancel = ps.status_pesanan === 'Menunggu Konfirmasi' || ps.status_pesanan === 'Diproses';
 
             return `
               <article class="order-mgmt-card">
                 <div class="flex-col gap-3">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="font-mono fw-700 text-base">#${escapeHtml(o.order_code)}</span>
+                    <span class="font-mono fw-700 text-base">${escapeHtml(ps.kode_pesanan)}</span>
                     <span class="badge ${meta.cls}">${meta.label}</span>
-                    <span class="org-tag org-tag--muted">${o.payment_method === 'qris' ? 'QRIS Toko' : 'COD'} &nbsp;|&nbsp; ${o.delivery_method === 'meetup' ? 'COD / Meet-up' : 'Delivery'}</span>
+                    <span class="org-tag org-tag--muted">${escapeHtml(ps.metode_pengambilan)}</span>
                   </div>
                   <div class="text-sm text-muted">
-                    Pembeli: <strong class="text-ink">${escapeHtml(o.buyer_name)}</strong> &nbsp;|&nbsp; WA: ${escapeHtml(o.buyer_wa)} &nbsp;|&nbsp; Titik Temu: <strong class="text-ink">${escapeHtml(o.meetup_point)}</strong>
+                    Pembeli: <strong class="text-ink">${escapeHtml(ps.nama_pembeli)}</strong> &nbsp;|&nbsp; WA: ${escapeHtml(ps.no_wa_pembeli)} &nbsp;|&nbsp; Lokasi: <strong class="text-ink">${escapeHtml(ps.lokasi_kampus)}</strong>
                   </div>
+                  ${ps.catatan_pembeli ? `<div class="text-xs text-muted">Catatan: ${escapeHtml(ps.catatan_pembeli)}</div>` : ''}
                   <div class="text-sm">
-                    Item: ${o.items.map((i) => `${i.qty}x ${escapeHtml(i.product_name)} (${formatRupiah(i.unit_price)})`).join(', ')}
-                    &nbsp;|&nbsp; <strong class="text-forest tabular-nums">Total: ${formatRupiah(o.total_amount)}</strong>
+                    ${ps.detail_pesanan.map((dp) => `${dp.jumlah}x ${escapeHtml(dp.nama_produk)} (${formatRupiah(dp.harga_satuan)})`).join(', ')}
+                    &nbsp;|&nbsp; <strong class="text-forest tabular-nums">Total: ${formatRupiah(ps.total_harga)}</strong>
                   </div>
 
-                  ${o.status === 'rejected' ? `
-                    <div class="admin-note-box">
-                      <strong>Alasan Penolakan:</strong> ${escapeHtml(o.reject_reason)}
-                    </div>
+                  ${ps.status_pesanan === 'Dibatalkan' ? `
+                    <div class="admin-note-box"><strong>Alasan Penolakan:</strong> ${escapeHtml(ps.alasan_penolakan || '-')}</div>
                   ` : ''}
 
                   <div class="flex gap-2 flex-wrap">
-                    ${o.status === 'pending' ? `
-                      <button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-order-id="${o.id}" data-status="processing">Terima Pesanan</button>
-                      <button type="button" class="btn btn-danger btn-sm" data-action="order-reject" data-order-id="${o.id}">Tolak (Stok Kembali)</button>
-                    ` : o.status === 'processing' ? `
-                      <button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-order-id="${o.id}" data-status="ready">Tandai Siap Meet-up / Delivery</button>
-                    ` : o.status === 'ready' ? `
-                      <button type="button" class="btn btn-primary btn-sm" data-action="order-advance" data-order-id="${o.id}" data-status="completed">Tandai Selesai</button>
-                    ` : ''}
-                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">
-                      ${iconWa(14)} Hubungi Pembeli
-                    </a>
+                    ${nextStepBtn}
+                    ${canCancel ? `<button type="button" class="btn btn-danger btn-sm" data-action="order-reject" data-id-pesanan="${ps.id_pesanan}">Batalkan (Stok Kembali)</button>` : ''}
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${iconWa(14)} Chat WA</a>
                   </div>
 
-                  ${o.status === 'pending' ? `
+                  ${canCancel ? `
                     <div class="form-group">
-                      <label class="form-label text-xs" for="rej-reason-${o.id}">Alasan Penolakan (wajib diisi jika klik Tolak Pesanan)</label>
-                      <input class="input" style="height:36px;" id="rej-reason-${o.id}" placeholder="Contoh: Bukti transfer QRIS tidak sesuai atau stok habis" />
+                      <label class="form-label text-xs" for="rej-reason-${ps.id_pesanan}">Alasan Penolakan (<code>alasan_penolakan</code> — wajib bila dibatalkan)</label>
+                      <input class="input" style="height:36px;" id="rej-reason-${ps.id_pesanan}" placeholder="Contoh: Stok sedang habis mendadak" />
                     </div>
                   ` : ''}
                 </div>
 
                 <div class="flex-col gap-2">
-                  <span class="text-xs fw-700 text-muted">Bukti Pembayaran QRIS Pembeli</span>
-                  <div class="proof-box" data-action="preview-proof" data-order-id="${o.id}">${proofHtml}</div>
-                  <span class="text-xs text-muted">Alur: Diproses &rarr; Siap Meet-up/Delivery &rarr; Selesai.</span>
+                  <span class="text-xs fw-700 text-muted">Bukti QRIS (Opsional)</span>
+                  <div class="proof-box" data-action="preview-proof" data-id-pesanan="${ps.id_pesanan}">${proofHtml}</div>
+                  <span class="text-xs text-muted">${formatDateId(ps.tanggal_pesanan)}</span>
                 </div>
               </article>
             `;
@@ -590,72 +592,65 @@ function renderOrdersTab(activeStore) {
   `;
 }
 
-function renderReportTab(activeStore, reportData) {
-  if (!activeStore || !reportData) {
-    return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Pilih toko untuk melihat laporan penjualan.</h2></div>`;
-  }
+function renderLaporanTab(activeToko) {
+  if (!activeToko) return `<div class="state-card state-card--empty"><h2 class="text-lg fw-700">Pilih toko terlebih dahulu.</h2></div>`;
+  const selesai = state.sellerPesananList.filter((ps) => ps.status_pesanan === 'Selesai');
+  const batal = state.sellerPesananList.filter((ps) => ps.status_pesanan === 'Dibatalkan');
+  const omzet = selesai.reduce((sum, ps) => sum + Number(ps.total_harga), 0);
+
   return `
     <div class="workspace-head">
       <div>
-        <h1 class="text-2xl fw-700">Laporan Penjualan Toko: ${escapeHtml(activeStore.name)}</h1>
-        <p class="text-sm text-muted mt-1">Ringkasan omzet pesanan berstatus Selesai serta rasio metode pembayaran QRIS vs COD.</p>
+        <h1 class="text-2xl fw-700">Laporan Penjualan: ${escapeHtml(activeToko.nama_toko)}</h1>
+        <p class="text-sm text-muted mt-1">Sumber: <code>v_rincian_pesanan</code> &amp; agregasi pesanan berstatus <code>Selesai</code>.</p>
       </div>
-      <select class="select" id="seller-report-period" style="width:190px;">
-        <option value="2026-12" ${state.sellerReportPeriod === '2026-12' ? 'selected' : ''}>Periode: Desember 2026</option>
-        <option value="all" ${state.sellerReportPeriod === 'all' ? 'selected' : ''}>Semua Periode</option>
-      </select>
     </div>
 
     <div class="kpi-grid-3 mb-6">
       <div class="kpi-card">
-        <div class="text-xs fw-600 text-muted">Total Pendapatan Selesai</div>
-        <div class="kpi-card__value text-forest">${formatRupiah(reportData.revenue)}</div>
-        <div class="text-xs text-muted mt-1">Dari pesanan berstatus Selesai</div>
+        <div class="text-xs fw-600 text-muted">Total Omzet Selesai</div>
+        <div class="kpi-card__value text-forest">${formatRupiah(omzet)}</div>
       </div>
       <div class="kpi-card kpi-card--cream">
-        <div class="text-xs fw-600 text-amber">Rincian Metode Bayar</div>
-        <div class="kpi-card__value" style="font-size:1.15rem;">QRIS: ${reportData.qrisPct}% &nbsp;|&nbsp; COD: ${reportData.codPct}%</div>
-        <div class="ratio-bar">
-          <div class="ratio-bar__qris" style="width:${reportData.qrisPct}%;"></div>
-          <div class="ratio-bar__cod" style="width:${reportData.codPct}%;"></div>
-        </div>
-        <div class="text-xs text-muted mt-1">${reportData.qrisCount} QRIS / ${reportData.codCount} COD</div>
+        <div class="text-xs fw-600 text-amber">Transaksi Selesai</div>
+        <div class="kpi-card__value">${selesai.length} pesanan</div>
       </div>
       <div class="kpi-card">
-        <div class="text-xs fw-600 text-muted">Pesanan Selesai / Batal</div>
-        <div class="kpi-card__value">${reportData.completedCount} Selesai &nbsp;|&nbsp; ${reportData.rejectedCount} Batal</div>
-        <div class="text-xs text-muted mt-1">Stok batal otomatis kembali</div>
+        <div class="text-xs fw-600 text-muted">Dibatalkan / Ditolak</div>
+        <div class="kpi-card__value">${batal.length} pesanan</div>
       </div>
     </div>
 
     <div class="surface">
       <div class="surface-pad" style="padding-bottom:8px;">
-        <h2 class="text-base fw-700">Riwayat Transaksi Toko</h2>
+        <h2 class="text-base fw-700">Rincian Pesanan Toko (<code>v_rincian_pesanan</code>)</h2>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Kode Pesanan</th>
+              <th>Kode</th>
               <th>Pembeli</th>
-              <th>Metode</th>
+              <th>Produk</th>
+              <th class="num">Qty</th>
+              <th class="num">Subtotal</th>
               <th>Status</th>
-              <th class="num">Total</th>
             </tr>
           </thead>
           <tbody>
-            ${reportData.orders.length === 0
-              ? `<tr><td colspan="5" class="text-muted" style="text-align:center;padding:24px;">Belum ada transaksi pada periode ini.</td></tr>`
-              : reportData.orders
-                  .map((o) => {
-                    const meta = orderStatusMeta(o.status);
+            ${state.sellerRincianList.length === 0
+              ? `<tr><td colspan="6" class="text-muted" style="text-align:center;padding:24px;">Belum ada rincian transaksi.</td></tr>`
+              : state.sellerRincianList
+                  .map((r) => {
+                    const meta = statusPesananMeta(r.status_pesanan);
                     return `
                       <tr>
-                        <td class="font-mono fw-600">#${escapeHtml(o.order_code)}</td>
-                        <td>${escapeHtml(o.buyer_name)}</td>
-                        <td>${o.payment_method.toUpperCase()} · ${o.delivery_method === 'meetup' ? 'Meet-up' : 'Delivery'}</td>
+                        <td class="font-mono fw-600">${escapeHtml(r.kode_pesanan)}</td>
+                        <td>${escapeHtml(r.nama_pembeli)}</td>
+                        <td>${escapeHtml(r.nama_produk)}</td>
+                        <td class="num">${r.jumlah}</td>
+                        <td class="num fw-700">${formatRupiah(r.subtotal)}</td>
                         <td><span class="badge ${meta.cls}">${meta.label}</span></td>
-                        <td class="num fw-700">${formatRupiah(o.total_amount)}</td>
                       </tr>
                     `;
                   })
@@ -667,16 +662,16 @@ function renderReportTab(activeStore, reportData) {
   `;
 }
 
-export function renderSellerPortal(reportData = null) {
+export function renderSellerPortal() {
   if (!state.user || state.user.role !== 'seller') {
     return renderAuthView();
   }
-  const activeStore = getActiveStore();
+  const activeToko = getActiveToko();
   let main = '';
-  if (state.sellerTab === 'products') main = renderProductsTab(activeStore);
-  else if (state.sellerTab === 'orders') main = renderOrdersTab(activeStore);
-  else if (state.sellerTab === 'report') main = renderReportTab(activeStore, reportData);
-  else main = renderStoresTab(activeStore);
+  if (state.sellerTab === 'produk') main = renderProdukTab(activeToko);
+  else if (state.sellerTab === 'pesanan') main = renderPesananTab(activeToko);
+  else if (state.sellerTab === 'laporan') main = renderLaporanTab(activeToko);
+  else main = renderTokoTab(activeToko);
 
   return `
     <div class="workspace-mobile-bar">
@@ -685,7 +680,7 @@ export function renderSellerPortal(reportData = null) {
       <button type="button" class="btn btn-ghost btn-sm" data-action="goto-portal" data-portal="customer">Katalog</button>
     </div>
     <div class="workspace-shell">
-      ${renderSidebar(activeStore)}
+      ${renderSidebar(activeToko)}
       <main class="workspace-main">${main}</main>
     </div>
   `;

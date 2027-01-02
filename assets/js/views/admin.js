@@ -1,6 +1,6 @@
 /**
  * Danusaurus — Admin Portal & Verifikasi Pengajuan Toko
- * Referensi: admin_portal_3d97bf1d.pdf
+ * Sumber data: tabel admin, seller, toko + VIEW v_laporan_penjualan_toko & v_rincian_pesanan
  */
 
 import { state } from '../state.js';
@@ -8,13 +8,14 @@ import {
   escapeHtml,
   formatRupiah,
   formatDateId,
-  storeStatusMeta,
+  statusVerifikasiMeta,
+  statusPesananMeta,
   renderQrisVisual,
   renderBrandLogo,
 } from '../utils.js';
 
 function renderAdminSidebar() {
-  const pendingCount = state.adminStores.filter((s) => s.verification_status === 'pending').length;
+  const pendingCount = state.adminTokoList.filter((t) => t.status_verifikasi === 'Menunggu Verifikasi').length;
   return `
     ${state.mobileSidebarOpen ? `<div class="sidebar-backdrop" data-action="toggle-sidebar"></div>` : ''}
     <aside class="sidebar ${state.mobileSidebarOpen ? 'is-open' : ''}">
@@ -29,7 +30,7 @@ function renderAdminSidebar() {
       <div>
         <div class="sidebar-section-label">Verifikasi</div>
         <nav class="sidebar-nav">
-          <button type="button" class="sidebar-link ${state.adminTab === 'verify' ? 'is-active' : ''}" data-action="admin-nav" data-tab="verify">
+          <button type="button" class="sidebar-link ${state.adminTab === 'verifikasi' ? 'is-active' : ''}" data-action="admin-nav" data-tab="verifikasi">
             <span>Verifikasi Toko (${pendingCount})</span>
           </button>
         </nav>
@@ -38,10 +39,10 @@ function renderAdminSidebar() {
       <div>
         <div class="sidebar-section-label">Tata Kelola &amp; Laporan</div>
         <nav class="sidebar-nav">
-          <button type="button" class="sidebar-link ${state.adminTab === 'governance' ? 'is-active' : ''}" data-action="admin-nav" data-tab="governance">
-            <span>Kategori &amp; Pengguna</span>
+          <button type="button" class="sidebar-link ${state.adminTab === 'pengguna' ? 'is-active' : ''}" data-action="admin-nav" data-tab="pengguna">
+            <span>Seller, Admin &amp; Kategori</span>
           </button>
-          <button type="button" class="sidebar-link ${state.adminTab === 'reports' ? 'is-active' : ''}" data-action="admin-nav" data-tab="reports">
+          <button type="button" class="sidebar-link ${state.adminTab === 'laporan' ? 'is-active' : ''}" data-action="admin-nav" data-tab="laporan">
             <span>Laporan Transaksi</span>
           </button>
         </nav>
@@ -49,8 +50,8 @@ function renderAdminSidebar() {
 
       <div class="sidebar-footer">
         <div>
-          <div class="text-sm fw-700">${escapeHtml(state.user?.name || 'Admin Kampus')}</div>
-          <div class="text-xs text-muted">Role: admin</div>
+          <div class="text-sm fw-700">${escapeHtml(state.user?.nama_admin || 'Rina Maharani')}</div>
+          <div class="text-xs text-muted">Username: ${escapeHtml(state.user?.username || 'rina_admin')}</div>
         </div>
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary btn-sm flex-1" data-action="goto-portal" data-portal="customer">Katalog</button>
@@ -61,92 +62,74 @@ function renderAdminSidebar() {
   `;
 }
 
-function renderPermitPreview(store) {
-  if (store.permit_doc_url && store.permit_doc_url.startsWith('data:image')) {
-    return `<img src="${store.permit_doc_url}" alt="Surat Rekomendasi ${escapeHtml(store.name)}" style="max-height:360px;border-radius:6px;border:1px solid var(--border-hairline);" />`;
+function renderPermitPreview(toko) {
+  if (toko._permit_preview_data && toko._permit_preview_data.startsWith('data:image')) {
+    return `<img src="${toko._permit_preview_data}" alt="Surat Izin ${escapeHtml(toko.nama_toko)}" style="max-height:360px;border-radius:6px;border:1px solid var(--border-hairline);" />`;
   }
-  if (store.permit_doc_url && store.permit_doc_url.startsWith('data:application/pdf')) {
-    return `<iframe src="${store.permit_doc_url}" title="Preview PDF Surat Rekomendasi" style="width:100%;height:340px;border:1px solid var(--border-hairline);border-radius:6px;background:#fff;"></iframe>`;
+  if (toko._permit_preview_data && toko._permit_preview_data.startsWith('data:application/pdf')) {
+    return `<iframe src="${toko._permit_preview_data}" title="Preview PDF" style="width:100%;height:340px;border:1px solid var(--border-hairline);border-radius:6px;background:#fff;"></iframe>`;
   }
-  // Preview dokumen surat rekomendasi resmi offline-safe untuk data seed
   return `
     <div class="doc-letter">
       <div class="doc-letter__head">
         <div>
           <div class="fw-700" style="font-size:0.9rem;">SURAT REKOMENDASI / IZIN BERJUALAN</div>
-          <div class="text-xs text-muted">${escapeHtml(store.org_name)}</div>
+          <div class="text-xs text-muted">${escapeHtml(toko.info_organisasi)}</div>
         </div>
         <span class="org-tag">PDF</span>
       </div>
-      <p><strong>Nomor:</strong> 0${store.id}/SR-DANUS/${escapeHtml(store.org_type.toUpperCase())}/XII/2026</p>
-      <p class="mt-2">Dengan ini pengurus <strong>${escapeHtml(store.org_name)}</strong> memberikan izin dan rekomendasi resmi kepada:</p>
+      <p><strong>Organisasi:</strong> ${escapeHtml(toko.nama_organisasi)}</p>
+      <p class="mt-2">Memberikan izin berjualan di marketplace <strong>Danusaurus</strong> kepada:</p>
       <div class="mt-2" style="padding:10px 12px;background:var(--bg-canvas);border-radius:6px;">
-        <div><strong>Nama Toko:</strong> ${escapeHtml(store.name)}</div>
-        <div><strong>Penanggung Jawab:</strong> ${escapeHtml(store.owner_name)} (${escapeHtml(store.owner_email)})</div>
-        <div><strong>Kontak WA:</strong> ${escapeHtml(store.phone_wa)}</div>
-        <div><strong>File Dokumen:</strong> <span class="font-mono text-xs">${escapeHtml(store.permit_doc_name || 'Surat_Rekomendasi.pdf')}</span></div>
+        <div><strong>Nama Toko:</strong> ${escapeHtml(toko.nama_toko)}</div>
+        <div><strong>Seller (NIM):</strong> ${escapeHtml(toko.nama_seller)} (${escapeHtml(toko.nim)})</div>
+        <div><strong>Prodi:</strong> ${escapeHtml(toko.fakultas_prodi)}</div>
+        <div><strong>Path File:</strong> <code class="text-xs">${escapeHtml(toko.file_surat_izin)}</code></div>
       </div>
-      <p class="mt-2 text-xs text-muted">
-        Surat ini berlaku sebagai syarat verifikasi operasional marketplace Danusaurus untuk kegiatan penggalangan dana organisasi kemahasiswaan.
-      </p>
-      <div class="flex justify-end mt-4">
-        <div style="text-align:center;">
-          <div class="text-xs text-muted">Mengetahui, Pengurus Organisasi</div>
-          <div class="fw-700 mt-3" style="border-top:1px solid var(--text-ink);padding-top:4px;">${escapeHtml(store.org_short || store.org_name)}</div>
-        </div>
-      </div>
+      <p class="mt-2 text-xs text-muted">Verifikator mengisi <code>id_admin</code> &amp; <code>tanggal_verifikasi</code> saat menekan Setujui atau Tolak.</p>
     </div>
   `;
 }
 
-function renderVerifyTab() {
-  const queueList =
-    state.adminQueueFilter === 'pending'
-      ? state.adminStores.filter((s) => s.verification_status === 'pending')
-      : state.adminStores;
+function renderVerifikasiTab() {
+  const list =
+    state.adminQueueFilter === 'Menunggu Verifikasi'
+      ? state.adminTokoList.filter((t) => t.status_verifikasi === 'Menunggu Verifikasi')
+      : state.adminTokoList;
   const selected =
-    queueList.find((s) => Number(s.id) === Number(state.selectedAdminStoreId)) ||
-    queueList[0] ||
-    null;
-  const pendingCount = state.adminStores.filter((s) => s.verification_status === 'pending').length;
+    list.find((t) => Number(t.id_toko) === Number(state.selectedAdminTokoId)) || list[0] || null;
+  const pendingCount = state.adminTokoList.filter((t) => t.status_verifikasi === 'Menunggu Verifikasi').length;
 
   return `
     <div class="workspace-head">
       <div>
         <h1 class="text-2xl fw-700">Antrean Verifikasi Pengajuan Toko</h1>
-        <p class="text-sm text-muted mt-1">Periksa kesesuaian data mahasiswa, organisasi penaung, dan Surat Rekomendasi/Izin Berjualan sebelum menyetujui toko.</p>
+        <p class="text-sm text-muted mt-1">Setujui untuk mengisi <code>id_admin</code> &amp; <code>tanggal_verifikasi</code>; tolak wajib mengisi <code>catatan_admin</code>.</p>
       </div>
       <div class="filter-tabs">
-        <button type="button" class="filter-tab ${state.adminQueueFilter === 'pending' ? 'is-active' : ''}" data-action="admin-queue-filter" data-filter="pending">Menunggu (${pendingCount})</button>
-        <button type="button" class="filter-tab ${state.adminQueueFilter === 'all' ? 'is-active' : ''}" data-action="admin-queue-filter" data-filter="all">Semua Toko (${state.adminStores.length})</button>
+        <button type="button" class="filter-tab ${state.adminQueueFilter === 'Menunggu Verifikasi' ? 'is-active' : ''}" data-action="admin-queue-filter" data-filter="Menunggu Verifikasi">Menunggu (${pendingCount})</button>
+        <button type="button" class="filter-tab ${state.adminQueueFilter === 'all' ? 'is-active' : ''}" data-action="admin-queue-filter" data-filter="all">Semua Toko (${state.adminTokoList.length})</button>
       </div>
     </div>
 
-    ${queueList.length === 0 ? `
+    ${list.length === 0 ? `
       <div class="state-card state-card--empty">
         <span class="state-kicker">Antrean Bersih</span>
-        <h2 class="text-lg fw-700">Semua pengajuan toko telah diverifikasi</h2>
-        <p class="text-sm text-muted">Lihat daftar seluruh toko aktif dan riwayat keputusan pada filter "Semua Toko".</p>
+        <h2 class="text-lg fw-700">Tidak ada toko yang menunggu verifikasi</h2>
         <button type="button" class="btn btn-secondary mt-2" data-action="admin-queue-filter" data-filter="all">Tampilkan Semua Toko</button>
       </div>
     ` : `
       <div class="admin-queue-grid">
         <div class="queue-list">
-          <div class="text-sm fw-700 text-muted" style="padding:0 4px;">
-            ${state.adminQueueFilter === 'pending' ? `Menunggu Verifikasi (${queueList.length})` : `Semua Pengajuan Toko (${queueList.length})`}
-          </div>
-          ${queueList
-            .map((s) => {
-              const meta = storeStatusMeta(s.verification_status);
-              const isSel = selected && Number(selected.id) === Number(s.id);
+          ${list
+            .map((t) => {
+              const meta = statusVerifikasiMeta(t.status_verifikasi);
+              const isSel = selected && Number(selected.id_toko) === Number(t.id_toko);
               return `
-                <button type="button" class="queue-item ${isSel ? 'is-selected' : ''}" data-action="admin-select-store" data-store-id="${s.id}">
-                  <div class="flex items-center justify-between gap-2 w-full">
-                    <span class="badge ${meta.cls}">${meta.label}</span>
-                    ${s.revision_number > 1 ? `<span class="text-xs text-amber fw-600">Revisi #${s.revision_number}</span>` : ''}
-                  </div>
-                  <span class="text-base fw-700 text-ink">${escapeHtml(s.name)}</span>
-                  <span class="text-xs text-muted">${escapeHtml(s.org_short || s.org_name)} &nbsp;|&nbsp; Diajukan: ${formatDateId(s.submitted_at)}</span>
+                <button type="button" class="queue-item ${isSel ? 'is-selected' : ''}" data-action="admin-select-store" data-id-toko="${t.id_toko}">
+                  <span class="badge ${meta.cls}">${meta.label}</span>
+                  <span class="text-base fw-700 text-ink">${escapeHtml(t.nama_toko)}</span>
+                  <span class="text-xs text-muted">${escapeHtml(t.nama_organisasi)} &nbsp;|&nbsp; Daftar: ${formatDateId(t.tanggal_daftar)}</span>
                 </button>
               `;
             })
@@ -156,51 +139,48 @@ function renderVerifyTab() {
         ${selected ? `
           <section class="surface surface-pad-lg flex-col gap-4">
             <div class="flex items-center justify-between gap-3 flex-wrap">
-              <h2 class="text-xl fw-700">${escapeHtml(selected.name)}</h2>
-              <span class="badge ${storeStatusMeta(selected.verification_status).cls}">${storeStatusMeta(selected.verification_status).label}</span>
+              <h2 class="text-xl fw-700">${escapeHtml(selected.nama_toko)}</h2>
+              <span class="badge ${statusVerifikasiMeta(selected.status_verifikasi).cls}">${statusVerifikasiMeta(selected.status_verifikasi).label}</span>
             </div>
 
             <div class="summary-kv" style="background:var(--bg-canvas);padding:14px 16px;border-radius:10px;">
               <div class="summary-kv__row">
-                <span class="summary-kv__label">Pemilik (Seller)</span>
-                <span class="summary-kv__value">${escapeHtml(selected.owner_name)} &nbsp;|&nbsp; ${escapeHtml(selected.owner_email)} &nbsp;|&nbsp; WA: ${escapeHtml(selected.phone_wa)}</span>
+                <span class="summary-kv__label">Pemilik (<code>seller</code>)</span>
+                <span class="summary-kv__value">${escapeHtml(selected.nama_seller)} (${escapeHtml(selected.nim)}) · ${escapeHtml(selected.email_seller)}</span>
               </div>
               <div class="summary-kv__row">
-                <span class="summary-kv__label">Organisasi / Instansi</span>
-                <span class="summary-kv__value">${escapeHtml(selected.org_name)} (Jenis: ${escapeHtml(selected.org_type)})</span>
+                <span class="summary-kv__label">Organisasi</span>
+                <span class="summary-kv__value">${escapeHtml(selected.nama_organisasi)} — ${escapeHtml(selected.info_organisasi)}</span>
               </div>
               <div class="summary-kv__row">
-                <span class="summary-kv__label">Deskripsi Toko</span>
-                <span class="summary-kv__value" style="max-width:440px;">${escapeHtml(selected.description)}</span>
+                <span class="summary-kv__label">Kontak Toko</span>
+                <span class="summary-kv__value">${escapeHtml(selected.kontak_toko)}</span>
               </div>
-              <div class="summary-kv__row items-center">
-                <span class="summary-kv__label">Metode Pembayaran</span>
-                <span class="summary-kv__value flex items-center gap-2">
-                  <span>${selected.qris_image_url ? 'COD & QRIS (Gambar QRIS Toko Terunggah)' : 'Khusus COD'}</span>
-                  ${selected.qris_image_url ? `<button type="button" class="btn btn-secondary btn-sm" style="height:28px;" data-action="admin-preview-qris" data-store-id="${selected.id}">Lihat QRIS</button>` : ''}
-                </span>
+              <div class="summary-kv__row">
+                <span class="summary-kv__label">Verifikator Admin</span>
+                <span class="summary-kv__value">${escapeHtml(selected.admin_verifikator)} ${selected.tanggal_verifikasi ? `(${formatDateId(selected.tanggal_verifikasi)})` : ''}</span>
               </div>
+              ${selected.qris_image_url ? `
+                <div class="summary-kv__row items-center">
+                  <span class="summary-kv__label">QRIS Opsional</span>
+                  <button type="button" class="btn btn-secondary btn-sm" style="height:28px;" data-action="admin-preview-qris" data-id-toko="${selected.id_toko}">Lihat QRIS</button>
+                </div>
+              ` : ''}
             </div>
 
             <div>
-              <h3 class="text-sm fw-700 mb-2">Dokumen Surat Rekomendasi / Izin Berjualan</h3>
+              <h3 class="text-sm fw-700 mb-2">Preview Surat Izin (<code>${escapeHtml(selected.file_surat_izin)}</code>)</h3>
               <div class="doc-preview-frame">${renderPermitPreview(selected)}</div>
             </div>
 
-            ${selected.verification_status === 'rejected' && selected.admin_note ? `
-              <div class="admin-note-box">
-                <strong>Catatan Penolakan Sebelumnya:</strong> ${escapeHtml(selected.admin_note)}
-              </div>
-            ` : ''}
-
             <div class="form-group">
-              <label class="form-label" for="admin-reject-note">Catatan Penolakan (wajib diisi apabila pengajuan ditolak)</label>
-              <textarea class="textarea" id="admin-reject-note" placeholder="Contoh: Stempel/tanda tangan organisasi belum lengkap atau masa izin habis">${escapeHtml(selected.admin_note || '')}</textarea>
+              <label class="form-label" for="admin-reject-note">Catatan Admin (<code>catatan_admin</code> — wajib diisi bila menolak)</label>
+              <textarea class="textarea" id="admin-reject-note" placeholder="Contoh: Surat rekomendasi belum ditandatangani pembina.">${escapeHtml(selected.catatan_admin || '')}</textarea>
             </div>
 
             <div class="flex justify-end gap-3 flex-wrap">
-              <button type="button" class="btn btn-danger" data-action="admin-verify" data-store-id="${selected.id}" data-decision="rejected">Tolak Pengajuan</button>
-              <button type="button" class="btn btn-primary" data-action="admin-verify" data-store-id="${selected.id}" data-decision="approved">Setujui Toko &amp; Aktifkan</button>
+              <button type="button" class="btn btn-danger" data-action="admin-verify" data-id-toko="${selected.id_toko}" data-status="Ditolak">Tolak Pengajuan</button>
+              <button type="button" class="btn btn-primary" data-action="admin-verify" data-id-toko="${selected.id_toko}" data-status="Disetujui">Setujui Toko &amp; Aktifkan</button>
             </div>
           </section>
         ` : ''}
@@ -209,189 +189,152 @@ function renderVerifyTab() {
   `;
 }
 
-function renderGovernanceTab() {
+function renderPenggunaTab() {
+  const { admin, seller } = state.adminPengguna;
   return `
     <div class="workspace-head">
       <div>
-        <h1 class="text-2xl fw-700">Tata Kelola Kategori &amp; Pengguna</h1>
-        <p class="text-sm text-muted mt-1">Kelola daftar kategori produk marketplace serta status akun Seller dan Admin.</p>
+        <h1 class="text-2xl fw-700">Daftar Seller, Admin &amp; Status Kategori</h1>
+        <p class="text-sm text-muted mt-1">Sesuai keamanan <code>03_crud.sql</code> B1: kolom <code>password</code> tidak pernah ditampilkan atau dikirim ke UI.</p>
       </div>
     </div>
 
-    <div class="admin-gov-grid">
-      <section class="surface surface-pad flex-col gap-4">
-        <h2 class="text-base fw-700">Kategori Produk Marketplace</h2>
-        <form id="admin-category-form" class="flex gap-2">
-          <input class="input" name="name" required placeholder="Contoh: Dessert / Kue" />
-          <button type="submit" class="btn btn-primary shrink-0">Tambah</button>
-        </form>
-        <div class="flex-col gap-2">
-          ${state.categories
-            .map((cat) => {
-              const isEditing = Number(state.editingCategoryId) === Number(cat.id);
-              return `
-                <div class="category-row">
-                  ${isEditing ? `
-                    <form class="flex gap-2 w-full" data-action="save-category-edit" data-category-id="${cat.id}">
-                      <input class="input" style="height:34px;" name="name" value="${escapeHtml(cat.name)}" required />
-                      <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="cancel-category-edit">Batal</button>
-                    </form>
-                  ` : `
-                    <div>
-                      <span class="fw-700 text-sm">${escapeHtml(cat.name)}</span>
-                      <span class="text-xs text-muted"> (${cat.product_count ?? 0} produk)</span>
-                    </div>
-                    <div class="flex gap-1">
-                      <button type="button" class="btn btn-ghost btn-sm" data-action="edit-category" data-category-id="${cat.id}">Edit</button>
-                      <button type="button" class="btn btn-ghost btn-sm text-danger" data-action="delete-category" data-category-id="${cat.id}">Hapus</button>
-                    </div>
-                  `}
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </section>
-
+    <div class="admin-gov-grid mb-6">
       <section class="surface">
         <div class="surface-pad" style="padding-bottom:8px;">
-          <h2 class="text-base fw-700">Daftar Pengguna Terdaftar (Seller &amp; Admin)</h2>
+          <h2 class="text-base fw-700">Daftar Seller (<code>seller</code>)</h2>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
+                <th>NIM</th>
                 <th>Nama &amp; Email</th>
-                <th>Role</th>
-                <th>Toko</th>
-                <th>Status</th>
-                <th class="num">Aksi</th>
+                <th>Fakultas / Prodi</th>
+                <th class="num">Toko</th>
               </tr>
             </thead>
             <tbody>
-              ${state.adminUsers
-                .map((u) => `
+              ${seller
+                .map(
+                  (s) => `
                   <tr>
+                    <td class="font-mono text-xs">${escapeHtml(s.nim)}</td>
                     <td>
-                      <div class="fw-700 text-ink">${escapeHtml(u.name)}</div>
-                      <div class="text-xs text-muted">${escapeHtml(u.email)}</div>
+                      <div class="fw-700">${escapeHtml(s.nama_seller)}</div>
+                      <div class="text-xs text-muted">${escapeHtml(s.email)} · ${escapeHtml(s.no_hp)}</div>
                     </td>
-                    <td><span class="badge ${u.role === 'admin' ? 'badge--info' : 'badge--out'}">${u.role === 'admin' ? 'Admin' : 'Seller'}</span></td>
-                    <td class="tabular-nums">${u.role === 'admin' ? '-' : `${u.store_count} toko`}</td>
-                    <td><span class="badge ${u.status === 'active' ? 'badge--approved' : 'badge--rejected'}">${u.status === 'active' ? 'Aktif' : 'Nonaktif'}</span></td>
-                    <td class="num">
-                      ${u.role === 'admin'
-                        ? `<span class="text-xs text-muted">Utama</span>`
-                        : `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-user-status" data-user-id="${u.id}">${u.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}</button>`}
-                    </td>
+                    <td class="text-xs text-muted">${escapeHtml(s.fakultas_prodi)}</td>
+                    <td class="num fw-700">${s.jumlah_toko}</td>
                   </tr>
-                `)
+                `
+                )
                 .join('')}
             </tbody>
           </table>
         </div>
       </section>
+
+      <div class="flex-col gap-4">
+        <section class="surface">
+          <div class="surface-pad" style="padding-bottom:8px;">
+            <h2 class="text-base fw-700">Daftar Admin (<code>admin</code>)</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Nama Admin</th>
+                  <th>Username</th>
+                  <th>Email</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${admin
+                  .map(
+                    (a) => `
+                    <tr>
+                      <td class="font-mono text-xs">${a.id_admin}</td>
+                      <td class="fw-700">${escapeHtml(a.nama_admin)}</td>
+                      <td class="font-mono text-xs">${escapeHtml(a.username)}</td>
+                      <td class="text-xs text-muted">${escapeHtml(a.email)}</td>
+                    </tr>
+                  `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="surface surface-cream surface-pad">
+          <h3 class="text-sm fw-700 text-amber">Catatan Kategori Produk (<code>produk.kategori</code>)</h3>
+          <p class="text-xs text-muted mt-1" style="line-height:1.55;">
+            Pada skema <code>db_danusaurus</code> saat ini, kolom <code>produk.kategori</code> menggunakan
+            <strong><code>ENUM('Makanan', 'Minuman')</code></strong> sehingga CRUD kategori dinamis belum aktif.
+            Apabila Admin perlu menambah kategori dinamis dari dashboard (mis. <em>Dessert</em>, <em>Paket Danus</em>),
+            lakukan migrasi dengan membuat tabel terpisah <code>kategori</code> dan menambahkan FK <code>id_kategori</code> pada tabel <code>produk</code>.
+          </p>
+        </section>
+      </div>
     </div>
   `;
 }
 
-function renderReportsTab(reportData, movements) {
-  const rows = reportData?.rows || [];
+function renderLaporanTab() {
+  const rows = state.laporanTokoView || [];
+  const totalOmzet = rows.reduce((sum, r) => sum + Number(r.total_omzet), 0);
+  const totalSelesai = rows.reduce((sum, r) => sum + Number(r.jumlah_pesanan_selesai), 0);
+
   return `
     <div class="workspace-head">
       <div>
-        <h1 class="text-2xl fw-700">Laporan Transaksi Lintas Toko &amp; Organisasi</h1>
-        <p class="text-sm text-muted mt-1">Rekap transaksi selesai, rasio pembayaran QRIS/COD, dan audit pergerakan stok dari tabel SQL.</p>
+        <h1 class="text-2xl fw-700">Laporan Transaksi Lintas Toko</h1>
+        <p class="text-sm text-muted mt-1">Membaca langsung dari VIEW <code>v_laporan_penjualan_toko</code> dan <code>v_rincian_pesanan</code>.</p>
       </div>
-      <select class="select" id="admin-report-period" style="width:190px;">
-        <option value="2026-12" ${state.adminReportPeriod === '2026-12' ? 'selected' : ''}>Periode: Desember 2026</option>
-        <option value="all" ${state.adminReportPeriod === 'all' ? 'selected' : ''}>Semua Periode</option>
-      </select>
     </div>
 
     <div class="kpi-grid-3 mb-6">
       <div class="kpi-card">
         <div class="text-xs fw-600 text-muted">Total Omzet Selesai</div>
-        <div class="kpi-card__value text-forest">${formatRupiah(reportData?.totalRevenue || 0)}</div>
-        <div class="text-xs text-muted mt-1">Gabungan seluruh toko aktif</div>
+        <div class="kpi-card__value text-forest">${formatRupiah(totalOmzet)}</div>
       </div>
       <div class="kpi-card">
         <div class="text-xs fw-600 text-muted">Total Pesanan Selesai</div>
-        <div class="kpi-card__value">${reportData?.totalCompleted || 0} pesanan</div>
-        <div class="text-xs text-muted mt-1">Tervalidasi sampai tahap 4</div>
+        <div class="kpi-card__value">${totalSelesai} pesanan</div>
       </div>
       <div class="kpi-card kpi-card--cream">
-        <div class="text-xs fw-600 text-amber">Rasio QRIS vs COD</div>
-        <div class="kpi-card__value" style="font-size:1.15rem;">${reportData?.totalQris || 0} QRIS / ${reportData?.totalCod || 0} COD</div>
-        <div class="ratio-bar">
-          <div class="ratio-bar__qris" style="width:${reportData?.qrisRatio || 0}%;"></div>
-          <div class="ratio-bar__cod" style="width:${100 - (reportData?.qrisRatio || 0)}%;"></div>
-        </div>
+        <div class="text-xs fw-600 text-amber">Toko Disetujui</div>
+        <div class="kpi-card__value">${rows.length} toko</div>
       </div>
     </div>
 
     <div class="surface mb-6">
       <div class="surface-pad" style="padding-bottom:8px;">
-        <h2 class="text-base fw-700">Rekap Per Toko &amp; Organisasi</h2>
+        <h2 class="text-base fw-700">VIEW <code>v_laporan_penjualan_toko</code></h2>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>Nama Toko</th>
-              <th>Organisasi Penaung</th>
-              <th>Status</th>
+              <th>Organisasi</th>
+              <th>Seller</th>
               <th class="num">Pesanan Selesai</th>
-              <th class="num">QRIS / COD</th>
               <th class="num">Total Omzet</th>
             </tr>
           </thead>
           <tbody>
             ${rows
-              .map((r) => {
-                const st = storeStatusMeta(r.status);
-                return `
-                  <tr>
-                    <td class="fw-700">${escapeHtml(r.store_name)}</td>
-                    <td class="text-muted">${escapeHtml(r.org_name)}</td>
-                    <td><span class="badge ${st.cls}">${st.label}</span></td>
-                    <td class="num">${r.completedCount} pesanan</td>
-                    <td class="num">${r.qrisCount} QRIS / ${r.codCount} COD</td>
-                    <td class="num fw-700 text-forest">${formatRupiah(r.revenue)}</td>
-                  </tr>
-                `;
-              })
-              .join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="surface">
-      <div class="surface-pad" style="padding-bottom:8px;">
-        <h2 class="text-base fw-700">Audit Pergerakan Stok (<code>stock_movements</code>)</h2>
-        <p class="text-xs text-muted">Setiap checkout mengurangi stok otomatis dan setiap penolakan mengembalikan stok.</p>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Waktu</th>
-              <th>Produk</th>
-              <th>Keterangan</th>
-              <th class="num">Perubahan</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${(movements || [])
               .map(
-                (m) => `
+                (r) => `
                 <tr>
-                  <td class="text-xs text-muted">${formatDateId(m.created_at)}</td>
-                  <td class="fw-600">${escapeHtml(m.product_name)}</td>
-                  <td class="text-xs text-muted">${escapeHtml(m.note)}</td>
-                  <td class="num fw-700 ${m.delta < 0 ? 'text-danger' : 'text-forest'}">${m.delta > 0 ? '+' : ''}${m.delta}</td>
+                  <td class="fw-700">${escapeHtml(r.nama_toko)}</td>
+                  <td class="text-muted">${escapeHtml(r.nama_organisasi)}</td>
+                  <td>${escapeHtml(r.nama_seller)}</td>
+                  <td class="num">${r.jumlah_pesanan_selesai} pesanan</td>
+                  <td class="num fw-700 text-forest">${formatRupiah(r.total_omzet)}</td>
                 </tr>
               `
               )
@@ -400,14 +343,53 @@ function renderReportsTab(reportData, movements) {
         </table>
       </div>
     </div>
+
+    <div class="surface">
+      <div class="surface-pad" style="padding-bottom:8px;">
+        <h2 class="text-base fw-700">VIEW <code>v_rincian_pesanan</code></h2>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kode</th>
+              <th>Toko</th>
+              <th>Pembeli</th>
+              <th>Produk</th>
+              <th class="num">Qty</th>
+              <th class="num">Subtotal</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(state.rincianPesananView || [])
+              .map((r) => {
+                const meta = statusPesananMeta(r.status_pesanan);
+                return `
+                  <tr>
+                    <td class="font-mono text-xs fw-700">${escapeHtml(r.kode_pesanan)}</td>
+                    <td class="text-xs">${escapeHtml(r.nama_toko)}</td>
+                    <td>${escapeHtml(r.nama_pembeli)}</td>
+                    <td>${escapeHtml(r.nama_produk)}</td>
+                    <td class="num">${r.jumlah}</td>
+                    <td class="num fw-700">${formatRupiah(r.subtotal)}</td>
+                    <td><span class="badge ${meta.cls}">${meta.label}</span></td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
   `;
 }
 
-export function renderAdminPortal(reportData = null, movements = []) {
+export function renderAdminPortal() {
   let main = '';
-  if (state.adminTab === 'governance') main = renderGovernanceTab();
-  else if (state.adminTab === 'reports') main = renderReportsTab(reportData, movements);
-  else main = renderVerifyTab();
+  if (state.adminTab === 'pengguna') main = renderPenggunaTab();
+  else if (state.adminTab === 'laporan') main = renderLaporanTab();
+  else main = renderVerifikasiTab();
 
   return `
     <div class="workspace-mobile-bar">

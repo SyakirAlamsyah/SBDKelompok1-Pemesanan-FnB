@@ -1,9 +1,9 @@
 /**
- * Danusaurus — State Management Terpusat (Reactive Store + localStorage)
+ * Danusaurus — State Management Terpusat (selaras kolom db_danusaurus)
  */
 
-const CART_KEY = 'danusaurus_cart_v1';
-const SESSION_KEY = 'danusaurus_session_v1';
+const CART_KEY = 'danusaurus_cart_v2';
+const SESSION_KEY = 'danusaurus_session_v2';
 
 function loadJson(key, fallback) {
   try {
@@ -15,62 +15,60 @@ function loadJson(key, fallback) {
 }
 
 export const state = {
-  // Portal aktif: 'customer' | 'seller' | 'admin'
-  portal: 'customer',
-
-  // Sub-tab per portal
+  portal: 'customer', // 'customer' | 'seller' | 'admin'
   customerTab: 'catalog', // 'catalog' | 'stores' | 'track' | 'checkout' | 'order-success'
-  sellerTab: 'stores',    // 'stores' | 'products' | 'orders' | 'report'
-  adminTab: 'verify',     // 'verify' | 'governance' | 'reports'
+  sellerTab: 'toko',      // 'toko' | 'produk' | 'pesanan' | 'laporan'
+  adminTab: 'verifikasi', // 'verifikasi' | 'pengguna' | 'laporan'
 
-  // Session (hanya untuk Seller & Admin; Pembeli TANPA akun)
+  // Session (seller atau admin; tanpa password)
   user: loadJson(SESSION_KEY, null),
-  authMode: 'login', // 'login' | 'register'
+  authMode: 'login',
 
-  // Seller multi-store selection
-  activeStoreId: null,
-  editingProductId: null,
-  editingStoreId: null,
-  showStoreForm: false,
-  sellerOrderTab: 'pending',
-  sellerReportPeriod: '2026-12',
+  // Seller multi-toko
+  activeTokoId: null,
+  editingProdukId: null,
+  editingTokoId: null,
+  showTokoForm: false,
+  sellerOrderTab: 'Menunggu Konfirmasi',
 
-  // Admin selection
-  selectedAdminStoreId: null,
-  adminQueueFilter: 'pending',
-  adminReportPeriod: '2026-12',
-  editingCategoryId: null,
+  // Admin
+  selectedAdminTokoId: null,
+  adminQueueFilter: 'Menunggu Verifikasi',
 
-  // Customer filters & states
+  // Customer filters & UI states
   searchQuery: '',
-  selectedCategoryId: '',
-  selectedStoreId: '',
+  selectedKategori: '', // '' | 'Makanan' | 'Minuman'
+  selectedTokoId: '',
   isLoadingCatalog: false,
   checkoutError: null,
   simulateStockError: false,
 
-  // Cart (1 toko per checkout)
-  cart: loadJson(CART_KEY, { store_id: null, store_name: '', items: [] }),
+  // Cart: 1 pesanan = 1 toko
+  cart: loadJson(CART_KEY, { id_toko: null, nama_toko: '', kontak_toko: '', items: [] }),
 
-  // Order confirmation / tracking state
-  lastOrder: null,
-  trackedOrder: null,
+  // Tracking & checkout confirmation
+  lastPesanan: null,
+  trackedPesanan: null,
+  trackPrefillCode: '',
+  trackPrefillWa: '',
   trackError: '',
 
-  // Cached data from api.js
-  catalog: { products: [], stores: [], categories: [] },
-  sellerStores: [],
-  sellerProducts: [],
-  sellerOrders: [],
-  adminStores: [],
-  adminUsers: [],
-  categories: [],
+  // Cached data dari VIEW & tabel
+  katalog: { produk: [], toko: [], kategoriList: ['Makanan', 'Minuman'] },
+  sellerTokoList: [],
+  sellerProdukList: [],
+  sellerPesananList: [],
+  sellerRincianList: [],
+  adminTokoList: [],
+  adminPengguna: { admin: [], seller: [] },
+  laporanTokoView: [],
+  rincianPesananView: [],
 
-  // UI Overlays
+  // Overlays
   activeProductModal: null,
   cartDrawerOpen: false,
-  switchStoreConfirm: null, // { product, qty }
-  lightbox: null, // { title, html }
+  switchStoreConfirm: null,
+  lightbox: null,
   mobileSidebarOpen: false,
   uiShowcaseOpen: false,
 };
@@ -80,22 +78,19 @@ export function saveCart() {
 }
 
 export function saveSession() {
-  if (state.user) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(state.user));
-  } else {
-    localStorage.removeItem(SESSION_KEY);
-  }
+  if (state.user) localStorage.setItem(SESSION_KEY, JSON.stringify(state.user));
+  else localStorage.removeItem(SESSION_KEY);
 }
 
 export function getCartCount() {
-  return state.cart.items.reduce((sum, i) => sum + Number(i.qty), 0);
+  return state.cart.items.reduce((sum, i) => sum + Number(i.jumlah), 0);
 }
 
 export function getCartTotal() {
-  return state.cart.items.reduce((sum, i) => sum + Number(i.price) * Number(i.qty), 0);
+  return state.cart.items.reduce((sum, i) => sum + Number(i.harga_satuan) * Number(i.jumlah), 0);
 }
 
 export function clearCart() {
-  state.cart = { store_id: null, store_name: '', items: [] };
+  state.cart = { id_toko: null, nama_toko: '', kontak_toko: '', items: [] };
   saveCart();
 }

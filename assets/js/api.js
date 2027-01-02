@@ -1,94 +1,105 @@
 /**
  * ============================================================================
- * Danusaurus — Lapisan API & Kontrak Integrasi SQL (MySQL Backend Ready)
+ * Danusaurus — Lapisan API & Kontrak REST Backend (db_danusaurus — MySQL 8/MariaDB)
  * ============================================================================
  *
- * File ini menyediakan dua mode:
- *   1. Mode Fallback `localStorage` (aktif secara default agar UI bisa diuji
- *      penuh tanpa server backend).
- *   2. Mode REST API nyata (`USE_MOCK_FALLBACK = false`) yang memanggil backend
- *      Express / Laravel / PHP / Go yang terhubung ke tabel MySQL di
- *      `/database/schema.sql`.
+ * Selaras 100% dengan skema 6 tabel + 3 VIEW milik rekan Anda:
+ *   Tabel : admin, seller, toko, produk, pesanan, detail_pesanan
+ *   VIEW  : v_katalog_produk_aktif, v_laporan_penjualan_toko, v_rincian_pesanan
  *
- * Pemetaan Endpoint REST API -> Tabel MySQL:
+ * CATATAN KEAMANAN BACKEND (PHP/PDO atau Node.js mysql2):
+ *   1. Wajib gunakan prepared statements (`?` atau named params) di SEMUA query
+ *      untuk mencegah SQL Injection.
+ *   2. Password di tabel `admin` & `seller` WAJIB di-hash (`password_hash()` PHP
+ *      atau `bcrypt` Node) dan JANGAN PERNAH di-SELECT / dikirim ke response API.
+ *   3. Saat checkout (`POST /api/pesanan`), wajib jalankan TRANSAKSI ATOMIK:
+ *      START TRANSACTION
+ *        a) INSERT INTO pesanan (...)
+ *        b) Untuk setiap item di detail_pesanan:
+ *           - UPDATE produk SET stok = stok - ? WHERE id_produk = ? AND stok >= ? AND status_produk = 'Aktif'
+ *           - Jika rowCount() === 0 -> ROLLBACK & return HTTP 409 (stok berubah)
+ *           - INSERT INTO detail_pesanan (id_pesanan, id_produk, jumlah, harga_satuan, subtotal)
+ *             (pastikan subtotal = jumlah * harga_satuan sesuai CHECK chk_detail_subtotal)
+ *      COMMIT
+ *   4. Saat pesanan diubah ke 'Dibatalkan' (`PATCH /api/pesanan/:id/status`), wajib
+ *      isi `alasan_penolakan` dan kembalikan stok secara atomik di dalam transaksi:
+ *      UPDATE produk p INNER JOIN detail_pesanan dp ON p.id_produk = dp.id_produk
+ *        SET p.stok = p.stok + dp.jumlah WHERE dp.id_pesanan = ?
+ *   5. Untuk hapus produk yang sudah pernah ada di `detail_pesanan` (FK RESTRICT),
+ *      lakukan SOFT DELETE: UPDATE produk SET status_produk = 'Nonaktif', stok = 0.
+ *
+ * KONTRAK ENDPOINT PHP/PDO (relatif `./api/`):
  * ----------------------------------------------------------------------------
- * GET    /api/catalog?q=&category_id=&store_id=   -> stores (approved) JOIN products JOIN categories
- * GET    /api/categories                          -> categories
- * POST   /api/categories                          -> INSERT categories
- * PATCH  /api/categories/:id                      -> UPDATE categories
- * DELETE /api/categories/:id                      -> DELETE categories
+ * GET    ./api/catalog.php?q=&kategori=&id_toko=       -> SELECT * FROM v_katalog_produk_aktif
+ * POST   ./api/orders.php (multipart/form-data)        -> Transaksi atomik INSERT pesanan + detail_pesanan + UPDATE produk SET stok = stok - qty
+ * GET    ./api/track.php?kode_pesanan=&no_wa_pembeli=  -> SELECT pesanan + detail_pesanan (verifikasi kode & no_wa_pembeli)
  *
- * GET    /api/stores?status=&owner_id=            -> stores
- * POST   /api/stores  (multipart/form-data)       -> INSERT stores (permit_doc + optional qris_image)
- * PUT    /api/stores/:id (multipart/form-data)    -> UPDATE stores (revisi pengajuan -> status=pending)
- * PATCH  /api/stores/:id/verify                   -> UPDATE stores (approved / rejected + admin_note)
+ * POST   ./api/auth_login.php                          -> Login seller (email/NIM) atau admin (username/email) via password_verify()
+ * POST   ./api/auth_register.php                       -> INSERT INTO seller (nim, nama_seller, email, no_hp, password, fakultas_prodi)
  *
- * GET    /api/products?store_id=                  -> products
- * POST   /api/products (multipart/form-data)      -> INSERT products (photo 4:3)
- * PUT    /api/products/:id (multipart/form-data)  -> UPDATE products + INSERT stock_movements
- * DELETE /api/products/:id                        -> DELETE products
+ * GET    ./api/seller_toko.php?id_seller=              -> Daftar toko milik seller
+ * POST   ./api/seller_toko.php (multipart/form-data)   -> Ajukan toko baru (file_surat_izin + opsional qris_image)
+ * PUT    ./api/seller_toko.php?id_toko=                -> Revisi toko -> status 'Menunggu Verifikasi'
+ * GET    ./api/seller_produk.php?id_toko=              -> Daftar produk per toko
+ * POST   ./api/seller_produk.php (multipart/form-data) -> Tambah produk (kategori: 'Makanan'|'Minuman', status_produk)
+ * PUT    ./api/seller_produk.php?id_produk=            -> Edit produk (harga >= 0, stok >= 0)
+ * DELETE ./api/seller_produk.php?id_produk=            -> Hard delete / soft delete Nonaktif jika ada FK detail_pesanan
+ * GET    ./api/seller_pesanan.php?id_toko=             -> Pesanan masuk per toko + detail_pesanan
+ * PATCH  ./api/seller_pesanan.php?id_pesanan=          -> Update status_pesanan; bila 'Dibatalkan' wajib alasan_penolakan + kembalikan stok otomatis dalam transaksi
  *
- * POST   /api/orders (multipart/form-data)        -> TRANSAKSI ATOMIK:
- *                                                    1) SELECT FOR UPDATE stok produk
- *                                                    2) Validasi stok cukup (409 jika berubah)
- *                                                    3) INSERT orders + order_items
- *                                                    4) UPDATE products SET stock = stock - qty
- *                                                    5) INSERT stock_movements (-qty)
- * GET    /api/orders/track?code=&wa=              -> SELECT orders JOIN order_items WHERE order_code & buyer_wa
- * GET    /api/orders?store_id=&status=            -> SELECT orders JOIN order_items
- * PATCH  /api/orders/:id/status                   -> UPDATE orders.status (jika rejected -> kembalikan stok + stock_movements)
- *
- * POST   /api/auth/login                          -> SELECT users (verifikasi password_hash)
- * POST   /api/auth/register                       -> INSERT users (role='seller')
- * GET    /api/admin/users                         -> SELECT users + COUNT(stores)
- * PATCH  /api/admin/users/:id/status              -> UPDATE users.status
- * GET    /api/reports/store?store_id=&period=     -> SUM & COUNT orders + rasio QRIS/COD
- * GET    /api/reports/admin?period=               -> Rekap lintas toko & organisasi
- * GET    /api/stock-movements                     -> Audit trail tabel stock_movements
+ * GET    ./api/admin_toko.php?status_verifikasi=       -> Antrean verifikasi toko
+ * PATCH  ./api/admin_toko.php?id_toko=                 -> Setujui/Tolak (isi id_admin, tanggal_verifikasi, catatan_admin)
+ * GET    ./api/admin_pengguna.php                      -> Daftar seller & admin (tanpa kolom password)
+ * GET    ./api/admin_laporan.php?type=toko|rincian     -> VIEW v_laporan_penjualan_toko & v_rincian_pesanan
  */
 
-import { SEED_DATA } from './seed.js';
-import { readFileAsDataUrl } from './utils.js';
+import { SEED_DB_DANUSAURUS } from './seed.js';
+import { formatDateTimeSql, readFileAsDataUrl } from './utils.js';
 
-// Konfigurasi endpoint backend SQL — ubah saat menyambung ke server produksi
 export const API_CONFIG = {
-  API_BASE_URL: 'http://localhost:8080/api',
+  API_BASE_URL: './api',
   USE_MOCK_FALLBACK: true,
-  STORAGE_KEY: 'danusaurus_db_v1',
+  STORAGE_KEY: 'db_danusaurus_fallback_v2',
+  // Flag opsional / frontend-ready: aktifkan bila kolom migrasi `qris_image_url` & `bukti_qris_url` sudah ditambahkan di MySQL
+  ENABLE_OPTIONAL_QRIS: true,
 };
 
 function loadDb() {
   try {
     const raw = localStorage.getItem(API_CONFIG.STORAGE_KEY);
     if (raw) return JSON.parse(raw);
-  } catch { /* corrupt storage */ }
-  const seeded = structuredClone(SEED_DATA);
-  saveDb(seeded);
-  return seeded;
+  } catch { /* ignore corrupt cache */ }
+  const fresh = structuredClone(SEED_DB_DANUSAURUS);
+  saveDb(fresh);
+  return fresh;
 }
 
 function saveDb(db) {
   localStorage.setItem(API_CONFIG.STORAGE_KEY, JSON.stringify(db));
 }
 
-function nextId(arr) {
-  return arr.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
+function nextId(rows, key) {
+  return rows.reduce((max, r) => Math.max(max, Number(r[key]) || 0), 0) + 1;
 }
 
-function generateOrderCode(db) {
-  const num = 49 + db.orders.length;
-  return `DNS-2612-${String(num).padStart(3, '0')}`;
+function generateKodePesanan(db) {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const seq = String(db.pesanan.length + 1).padStart(3, '0');
+  return `ORD-${ymd}-${seq}`;
 }
 
-function slugify(str) {
-  return String(str || '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+/** Sanitize user object so password/hash is NEVER exposed */
+function stripAdmin(a) {
+  const { _auth_demo, password, ...safe } = a;
+  return { ...safe, role: 'admin' };
 }
 
-/** Helper fetch untuk mode backend SQL nyata */
+function stripSeller(s) {
+  const { _auth_demo, password, ...safe } = s;
+  return { ...safe, role: 'seller' };
+}
+
 async function httpRequest(path, options = {}) {
   const url = `${API_CONFIG.API_BASE_URL}${path}`;
   const isFormData = options.body instanceof FormData;
@@ -96,628 +107,612 @@ async function httpRequest(path, options = {}) {
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.message || `Request gagal (${res.status})`);
+    const err = new Error(data.message || `Permintaan gagal (${res.status})`);
     err.status = res.status;
-    err.payload = data;
+    err.conflictTitle = data.conflictTitle;
     throw err;
   }
   return data;
 }
 
-/** Reset data demo ke kondisi awal seed */
 export function resetDemoDatabase() {
-  const seeded = structuredClone(SEED_DATA);
-  saveDb(seeded);
-  return seeded;
+  const fresh = structuredClone(SEED_DB_DANUSAURUS);
+  saveDb(fresh);
+  return fresh;
+}
+
+/** Implementasi lokal VIEW `v_katalog_produk_aktif` */
+function viewKatalogProdukAktif(db) {
+  const tokoDisetujui = new Map(
+    db.toko.filter((t) => t.status_verifikasi === 'Disetujui').map((t) => [Number(t.id_toko), t])
+  );
+  return db.produk
+    .filter((p) => p.status_produk === 'Aktif' && Number(p.stok) > 0 && tokoDisetujui.has(Number(p.id_toko)))
+    .map((p) => {
+      const t = tokoDisetujui.get(Number(p.id_toko));
+      return {
+        id_produk: p.id_produk,
+        nama_produk: p.nama_produk,
+        kategori: p.kategori,
+        deskripsi_produk: p.deskripsi_produk,
+        harga: Number(p.harga),
+        stok: Number(p.stok),
+        foto_produk: p.foto_produk,
+        id_toko: t.id_toko,
+        nama_toko: t.nama_toko,
+        nama_organisasi: t.nama_organisasi,
+        kontak_toko: t.kontak_toko,
+        qris_image_url: t.qris_image_url || '', // flag opsional
+      };
+    });
+}
+
+/** Implementasi lokal VIEW `v_laporan_penjualan_toko` */
+function viewLaporanPenjualanToko(db) {
+  return db.toko
+    .filter((t) => t.status_verifikasi === 'Disetujui')
+    .map((t) => {
+      const s = db.seller.find((x) => Number(x.id_seller) === Number(t.id_seller));
+      const selesai = db.pesanan.filter(
+        (ps) => Number(ps.id_toko) === Number(t.id_toko) && ps.status_pesanan === 'Selesai'
+      );
+      return {
+        id_toko: t.id_toko,
+        nama_toko: t.nama_toko,
+        nama_organisasi: t.nama_organisasi,
+        nama_seller: s?.nama_seller || '-',
+        jumlah_pesanan_selesai: selesai.length,
+        total_omzet: selesai.reduce((sum, ps) => sum + Number(ps.total_harga), 0),
+      };
+    });
+}
+
+/** Implementasi lokal VIEW `v_rincian_pesanan` */
+function viewRincianPesanan(db, { id_toko = '' } = {}) {
+  const rows = [];
+  for (const ps of db.pesanan) {
+    if (id_toko && Number(ps.id_toko) !== Number(id_toko)) continue;
+    const t = db.toko.find((x) => Number(x.id_toko) === Number(ps.id_toko));
+    const items = db.detail_pesanan.filter((dp) => Number(dp.id_pesanan) === Number(ps.id_pesanan));
+    for (const dp of items) {
+      const p = db.produk.find((x) => Number(x.id_produk) === Number(dp.id_produk));
+      rows.push({
+        id_pesanan: ps.id_pesanan,
+        kode_pesanan: ps.kode_pesanan,
+        tanggal_pesanan: ps.tanggal_pesanan,
+        nama_pembeli: ps.nama_pembeli,
+        no_wa_pembeli: ps.no_wa_pembeli,
+        metode_pengambilan: ps.metode_pengambilan,
+        lokasi_kampus: ps.lokasi_kampus,
+        status_pesanan: ps.status_pesanan,
+        total_harga: Number(ps.total_harga),
+        id_toko: t?.id_toko || ps.id_toko,
+        nama_toko: t?.nama_toko || '-',
+        id_produk: dp.id_produk,
+        nama_produk: p?.nama_produk || '-',
+        jumlah: Number(dp.jumlah),
+        harga_satuan: Number(dp.harga_satuan),
+        subtotal: Number(dp.subtotal),
+      });
+    }
+  }
+  return rows.sort((a, b) => String(b.tanggal_pesanan).localeCompare(String(a.tanggal_pesanan)));
 }
 
 export const api = {
   // ---------------- AUTH ----------------
-  async login(email, password) {
+  async login(identifier, password) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest('/auth/login', {
+      return httpRequest('/auth_login.php', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ identifier, password }),
       });
     }
     const db = loadDb();
-    const user = db.users.find(
-      (u) => u.email.toLowerCase() === String(email).trim().toLowerCase() && u.password === password
+    const id = String(identifier || '').trim().toLowerCase();
+    const admin = db.admin.find(
+      (a) => (a.email.toLowerCase() === id || a.username.toLowerCase() === id) && a._auth_demo === password
     );
-    if (!user) throw new Error('Email atau kata sandi tidak sesuai.');
-    if (user.status === 'suspended') throw new Error('Akun ini sedang dinonaktifkan oleh Admin.');
-    const { password: _, ...safeUser } = user;
-    return safeUser;
+    if (admin) return stripAdmin(admin);
+
+    const seller = db.seller.find(
+      (s) => (s.email.toLowerCase() === id || s.nim.toLowerCase() === id) && s._auth_demo === password
+    );
+    if (seller) return stripSeller(seller);
+
+    throw new Error('Email/username atau kata sandi tidak sesuai.');
   },
 
-  async register({ name, email, phone_wa, password }) {
+  async registerSeller({ nim, nama_seller, email, no_hp, fakultas_prodi, password }) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest('/auth/register', {
+      return httpRequest('/auth_register.php', {
         method: 'POST',
-        body: JSON.stringify({ name, email, phone_wa, password }),
+        body: JSON.stringify({ nim, nama_seller, email, no_hp, fakultas_prodi, password }),
       });
     }
     const db = loadDb();
-    const cleanEmail = String(email).trim().toLowerCase();
-    if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-      throw new Error('Email sudah terdaftar. Silakan masuk.');
+    const cleanNim = String(nim || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanNim || !nama_seller || !cleanEmail || !no_hp || !fakultas_prodi) {
+      throw new Error('Seluruh data wajib penjual (NIM, Nama, Email, No. HP, Fakultas/Prodi) harus diisi.');
     }
-    const newUser = {
-      id: nextId(db.users),
-      name: String(name).trim(),
+    if (db.seller.some((s) => s.nim === cleanNim)) {
+      throw new Error(`NIM ${cleanNim} sudah terdaftar (constraint uq_seller_nim).`);
+    }
+    if (db.seller.some((s) => s.email.toLowerCase() === cleanEmail)) {
+      throw new Error(`Email ${cleanEmail} sudah terdaftar (constraint uq_seller_email).`);
+    }
+    const row = {
+      id_seller: nextId(db.seller, 'id_seller'),
+      nim: cleanNim,
+      nama_seller: String(nama_seller).trim(),
       email: cleanEmail,
-      phone_wa: String(phone_wa).trim(),
-      password,
-      role: 'seller',
-      status: 'active',
-      created_at: new Date().toISOString(),
+      no_hp: String(no_hp).trim(),
+      fakultas_prodi: String(fakultas_prodi).trim(),
+      _auth_demo: password,
     };
-    db.users.push(newUser);
+    db.seller.push(row);
     saveDb(db);
-    const { password: _, ...safeUser } = newUser;
-    return safeUser;
+    return stripSeller(row);
   },
 
-  // ---------------- CATALOG & CATEGORIES ----------------
-  async getCategories() {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) return httpRequest('/categories');
-    const db = loadDb();
-    return db.categories.map((cat) => ({
-      ...cat,
-      product_count: db.products.filter((p) => Number(p.category_id) === Number(cat.id)).length,
-    }));
-  },
-
-  async createCategory(name) {
+  // ---------------- KATALOG (VIEW v_katalog_produk_aktif) ----------------
+  async getKatalog({ q = '', kategori = '', id_toko = '' } = {}) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest('/categories', { method: 'POST', body: JSON.stringify({ name }) });
+      const qs = new URLSearchParams({ q, kategori, id_toko }).toString();
+      return httpRequest(`/catalog.php?${qs}`);
     }
     const db = loadDb();
-    const clean = String(name || '').trim();
-    if (!clean) throw new Error('Nama kategori wajib diisi.');
-    if (db.categories.some((c) => c.name.toLowerCase() === clean.toLowerCase())) {
-      throw new Error('Kategori tersebut sudah ada.');
-    }
-    const cat = { id: nextId(db.categories), name: clean, slug: slugify(clean) };
-    db.categories.push(cat);
-    saveDb(db);
-    return cat;
-  },
+    const allView = viewKatalogProdukAktif(db);
+    let produk = [...allView];
 
-  async updateCategory(id, name) {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/categories/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+    if (kategori) {
+      produk = produk.filter((p) => p.kategori === kategori);
     }
-    const db = loadDb();
-    const cat = db.categories.find((c) => Number(c.id) === Number(id));
-    if (!cat) throw new Error('Kategori tidak ditemukan.');
-    cat.name = String(name || '').trim();
-    cat.slug = slugify(cat.name);
-    saveDb(db);
-    return cat;
-  },
-
-  async deleteCategory(id) {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/categories/${id}`, { method: 'DELETE' });
-    }
-    const db = loadDb();
-    const used = db.products.some((p) => Number(p.category_id) === Number(id));
-    if (used) {
-      throw new Error('Kategori masih dipakai produk aktif. Pindahkan atau hapus produk terkait dahulu.');
-    }
-    db.categories = db.categories.filter((c) => Number(c.id) !== Number(id));
-    saveDb(db);
-    return { ok: true };
-  },
-
-  async getCatalog({ q = '', category_id = '', store_id = '' } = {}) {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      const qs = new URLSearchParams({ q, category_id, store_id }).toString();
-      return httpRequest(`/catalog?${qs}`);
-    }
-    const db = loadDb();
-    const approvedStores = db.stores.filter((s) => s.verification_status === 'approved');
-    const approvedIds = new Set(approvedStores.map((s) => Number(s.id)));
-    const catMap = Object.fromEntries(db.categories.map((c) => [Number(c.id), c]));
-    const storeMap = Object.fromEntries(approvedStores.map((s) => [Number(s.id), s]));
-
-    let products = db.products
-      .filter((p) => p.is_active && approvedIds.has(Number(p.store_id)))
-      .map((p) => ({
-        ...p,
-        store: storeMap[Number(p.store_id)],
-        category: catMap[Number(p.category_id)] || { id: p.category_id, name: 'Lainnya' },
-      }));
-
-    if (category_id) {
-      products = products.filter((p) => Number(p.category_id) === Number(category_id));
-    }
-    if (store_id) {
-      products = products.filter((p) => Number(p.store_id) === Number(store_id));
+    if (id_toko) {
+      produk = produk.filter((p) => Number(p.id_toko) === Number(id_toko));
     }
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
-      products = products.filter(
+      produk = produk.filter(
         (p) =>
-          p.name.toLowerCase().includes(needle) ||
-          (p.description || '').toLowerCase().includes(needle) ||
-          p.store.name.toLowerCase().includes(needle) ||
-          p.store.org_name.toLowerCase().includes(needle) ||
-          p.category.name.toLowerCase().includes(needle)
+          p.nama_produk.toLowerCase().includes(needle) ||
+          (p.deskripsi_produk || '').toLowerCase().includes(needle) ||
+          p.nama_toko.toLowerCase().includes(needle) ||
+          p.nama_organisasi.toLowerCase().includes(needle)
       );
     }
 
-    const storesWithCount = approvedStores.map((s) => ({
-      ...s,
-      menu_count: db.products.filter((p) => Number(p.store_id) === Number(s.id) && p.is_active).length,
-    }));
+    const tokoAktif = db.toko
+      .filter((t) => t.status_verifikasi === 'Disetujui')
+      .map((t) => ({
+        ...t,
+        jumlah_menu_aktif: allView.filter((p) => Number(p.id_toko) === Number(t.id_toko)).length,
+      }));
 
-    return { products, stores: storesWithCount, categories: db.categories };
+    return { produk, toko: tokoAktif, kategoriList: ['Makanan', 'Minuman'] };
   },
 
-  // ---------------- STORES ----------------
-  async getStores({ status = '', owner_id = '' } = {}) {
+  // ---------------- TOKO ----------------
+  async getToko({ status_verifikasi = '', id_seller = '' } = {}) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      const qs = new URLSearchParams({ status, owner_id }).toString();
-      return httpRequest(`/stores?${qs}`);
+      const qs = new URLSearchParams({ status_verifikasi, id_seller }).toString();
+      return httpRequest(`/seller_toko.php?${qs}`);
     }
     const db = loadDb();
-    let list = db.stores.map((s) => {
-      const owner = db.users.find((u) => Number(u.id) === Number(s.owner_id));
+    let list = db.toko.map((t) => {
+      const s = db.seller.find((x) => Number(x.id_seller) === Number(t.id_seller));
+      const a = db.admin.find((x) => Number(x.id_admin) === Number(t.id_admin));
       return {
-        ...s,
-        owner_name: owner?.name || 'Mahasiswa',
-        owner_email: owner?.email || '-',
-        owner_wa: owner?.phone_wa || s.phone_wa,
-        menu_count: db.products.filter((p) => Number(p.store_id) === Number(s.id) && p.is_active).length,
+        ...t,
+        nim: s?.nim || '-',
+        nama_seller: s?.nama_seller || '-',
+        email_seller: s?.email || '-',
+        fakultas_prodi: s?.fakultas_prodi || '-',
+        admin_verifikator: a ? a.nama_admin : 'Belum Diverifikasi',
+        jumlah_produk: db.produk.filter((p) => Number(p.id_produk) && Number(p.id_toko) === Number(t.id_toko)).length,
       };
     });
-    if (status) list = list.filter((s) => s.verification_status === status);
-    if (owner_id) list = list.filter((s) => Number(s.owner_id) === Number(owner_id));
-    return list;
+    if (status_verifikasi) list = list.filter((t) => t.status_verifikasi === status_verifikasi);
+    if (id_seller) list = list.filter((t) => Number(t.id_seller) === Number(id_seller));
+    return list.sort((a, b) => String(b.tanggal_daftar).localeCompare(String(a.tanggal_daftar)));
   },
 
-  /**
-   * Ajukan toko baru / revisi pengajuan toko (mendukung FormData multipart untuk file)
-   * Kontrak Backend: POST /api/stores | PUT /api/stores/:id (multipart/form-data)
-   */
-  async submitStore({ id = null, owner_id, name, org_name, org_type, description, phone_wa, permitFile, qrisFile }) {
+  async saveToko({
+    id_toko = null,
+    id_seller,
+    nama_toko,
+    deskripsi_toko,
+    kontak_toko,
+    nama_organisasi,
+    info_organisasi,
+    permitFile = null,
+    qrisFile = null,
+  }) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
       const fd = new FormData();
-      fd.append('owner_id', owner_id);
-      fd.append('name', name);
-      fd.append('org_name', org_name);
-      fd.append('org_type', org_type);
-      fd.append('description', description);
-      fd.append('phone_wa', phone_wa);
-      if (permitFile) fd.append('permit_doc', permitFile);
+      fd.append('id_seller', id_seller);
+      fd.append('nama_toko', nama_toko);
+      fd.append('deskripsi_toko', deskripsi_toko || '');
+      fd.append('kontak_toko', kontak_toko);
+      fd.append('nama_organisasi', nama_organisasi);
+      fd.append('info_organisasi', info_organisasi);
+      if (permitFile) fd.append('file_surat_izin', permitFile);
       if (qrisFile) fd.append('qris_image', qrisFile);
-      return httpRequest(id ? `/stores/${id}` : '/stores', { method: id ? 'PUT' : 'POST', body: fd });
+      return httpRequest(id_toko ? `/seller_toko.php?id_toko=${id_toko}` : '/seller_toko.php', { method: id_toko ? 'PUT' : 'POST', body: fd });
     }
 
     const db = loadDb();
-    let permitUrl = '';
-    let permitName = '';
-    if (permitFile) {
-      permitUrl = await readFileAsDataUrl(permitFile);
-      permitName = permitFile.name;
-    }
-    let qrisUrl = '';
-    if (qrisFile) {
-      qrisUrl = await readFileAsDataUrl(qrisFile);
-    }
+    let permitVal = '';
+    if (permitFile) permitVal = await readFileAsDataUrl(permitFile);
+    let qrisVal = '';
+    if (qrisFile) qrisVal = await readFileAsDataUrl(qrisFile);
 
-    if (id) {
-      const store = db.stores.find((s) => Number(s.id) === Number(id));
-      if (!store) throw new Error('Toko tidak ditemukan.');
-      store.name = name.trim();
-      store.org_name = org_name.trim();
-      store.org_short = `${org_name.split('·')[0].trim()} · ${org_type}`;
-      store.org_type = org_type;
-      store.description = description.trim();
-      store.phone_wa = phone_wa.trim();
-      if (permitUrl) {
-        store.permit_doc_url = permitUrl;
-        store.permit_doc_name = permitName;
+    if (id_toko) {
+      const t = db.toko.find((x) => Number(x.id_toko) === Number(id_toko));
+      if (!t) throw new Error('Toko tidak ditemukan.');
+      t.nama_toko = nama_toko.trim();
+      t.deskripsi_toko = (deskripsi_toko || '').trim();
+      t.kontak_toko = kontak_toko.trim();
+      t.nama_organisasi = nama_organisasi.trim();
+      t.info_organisasi = info_organisasi.trim();
+      if (permitFile) {
+        t.file_surat_izin = `uploads/${permitFile.name}`;
+        t._permit_preview_data = permitVal;
       }
-      if (qrisUrl) store.qris_image_url = qrisUrl;
-      store.verification_status = 'pending';
-      store.revision_number = (store.revision_number || 1) + 1;
-      store.admin_note = '';
-      store.submitted_at = new Date().toISOString();
+      if (qrisVal) t.qris_image_url = qrisVal;
+      t.status_verifikasi = 'Menunggu Verifikasi';
+      t.catatan_admin = null;
+      t.id_admin = null;
+      t.tanggal_verifikasi = null;
+      t.tanggal_daftar = formatDateTimeSql();
       saveDb(db);
-      return store;
+      return t;
     }
 
-    if (!permitFile) {
-      throw new Error('Surat Rekomendasi / Izin Berjualan wajib diunggah.');
-    }
+    if (!permitFile) throw new Error('File Surat Izin wajib diunggah.');
 
     const created = {
-      id: nextId(db.stores),
-      owner_id: Number(owner_id),
-      name: name.trim(),
-      org_name: org_name.trim(),
-      org_short: `${org_name.split('·')[0].trim()} · ${org_type}`,
-      org_type,
-      description: description.trim(),
-      phone_wa: phone_wa.trim(),
-      qris_image_url: qrisUrl || '',
-      permit_doc_url: permitUrl,
-      permit_doc_name: permitName,
-      verification_status: 'pending',
-      revision_number: 1,
-      admin_note: '',
-      submitted_at: new Date().toISOString(),
-      verified_at: null,
+      id_toko: nextId(db.toko, 'id_toko'),
+      id_seller: Number(id_seller),
+      id_admin: null,
+      nama_toko: nama_toko.trim(),
+      deskripsi_toko: (deskripsi_toko || '').trim(),
+      kontak_toko: kontak_toko.trim(),
+      nama_organisasi: nama_organisasi.trim(),
+      info_organisasi: info_organisasi.trim(),
+      file_surat_izin: `uploads/${permitFile.name}`,
+      _permit_preview_data: permitVal,
+      status_verifikasi: 'Menunggu Verifikasi',
+      catatan_admin: null,
+      tanggal_daftar: formatDateTimeSql(),
+      tanggal_verifikasi: null,
+      qris_image_url: qrisVal || '',
     };
-    db.stores.push(created);
+    db.toko.push(created);
     saveDb(db);
     return created;
   },
 
-  async verifyStore(id, decision, admin_note = '') {
+  async verifikasiToko({ id_toko, id_admin, status_verifikasi, catatan_admin = '' }) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/stores/${id}/verify`, {
+      return httpRequest(`/admin_toko.php?id_toko=${id_toko}`, {
         method: 'PATCH',
-        body: JSON.stringify({ decision, admin_note }),
+        body: JSON.stringify({ id_admin, status_verifikasi, catatan_admin }),
       });
     }
     const db = loadDb();
-    const store = db.stores.find((s) => Number(s.id) === Number(id));
-    if (!store) throw new Error('Pengajuan toko tidak ditemukan.');
-    if (decision === 'rejected' && !String(admin_note).trim()) {
-      throw new Error('Catatan penolakan wajib diisi apabila pengajuan ditolak.');
+    const t = db.toko.find((x) => Number(x.id_toko) === Number(id_toko));
+    if (!t) throw new Error('Data toko tidak ditemukan.');
+    if (status_verifikasi === 'Ditolak' && !String(catatan_admin).trim()) {
+      throw new Error('Catatan admin wajib diisi apabila pengajuan toko ditolak.');
     }
-    store.verification_status = decision; // 'approved' | 'rejected'
-    store.admin_note = decision === 'rejected' ? admin_note.trim() : '';
-    store.verified_at = new Date().toISOString();
+    t.id_admin = Number(id_admin);
+    t.status_verifikasi = status_verifikasi; // 'Disetujui' | 'Ditolak'
+    t.catatan_admin = String(catatan_admin || '').trim() || null;
+    t.tanggal_verifikasi = formatDateTimeSql();
     saveDb(db);
-    return store;
+    return t;
   },
 
-  // ---------------- PRODUCTS ----------------
-  async getProducts(store_id) {
+  // ---------------- PRODUK ----------------
+  async getProdukByToko(id_toko) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/products?store_id=${store_id}`);
+      return httpRequest(`/seller_produk.php?id_toko=${id_toko}`);
     }
     const db = loadDb();
-    const catMap = Object.fromEntries(db.categories.map((c) => [Number(c.id), c]));
-    return db.products
-      .filter((p) => Number(p.store_id) === Number(store_id))
-      .map((p) => ({ ...p, category: catMap[Number(p.category_id)] || { name: 'Lainnya' } }));
+    const usedIds = new Set(db.detail_pesanan.map((dp) => Number(dp.id_produk)));
+    return db.produk
+      .filter((p) => Number(p.id_toko) === Number(id_toko))
+      .map((p) => ({ ...p, harga: Number(p.harga), stok: Number(p.stok), has_orders: usedIds.has(Number(p.id_produk)) }));
   },
 
-  async saveProduct({ id = null, store_id, category_id, name, description, price, stock, unit_label = 'porsi', imageFile = null, image_preset = 'katsu' }) {
+  async saveProduk({
+    id_produk = null,
+    id_toko,
+    nama_produk,
+    kategori,
+    deskripsi_produk,
+    harga,
+    stok,
+    status_produk = 'Aktif',
+    fotoFile = null,
+    foto_preset = 'uploads/risol_mayo.jpg',
+  }) {
+    const numHarga = Number(harga);
+    const numStok = Number(stok);
+    if (numHarga < 0) throw new Error('Harga tidak boleh negatif (chk_produk_harga).');
+    if (numStok < 0) throw new Error('Stok tidak boleh negatif (chk_produk_stok).');
+
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
       const fd = new FormData();
-      fd.append('store_id', store_id);
-      fd.append('category_id', category_id);
-      fd.append('name', name);
-      fd.append('description', description || '');
-      fd.append('price', price);
-      fd.append('stock', stock);
-      if (imageFile) fd.append('image', imageFile);
-      return httpRequest(id ? `/products/${id}` : '/products', { method: id ? 'PUT' : 'POST', body: fd });
+      fd.append('id_toko', id_toko);
+      fd.append('nama_produk', nama_produk);
+      fd.append('kategori', kategori);
+      fd.append('deskripsi_produk', deskripsi_produk || '');
+      fd.append('harga', numHarga);
+      fd.append('stok', numStok);
+      fd.append('status_produk', status_produk);
+      if (fotoFile) fd.append('foto_produk', fotoFile);
+      return httpRequest(id_produk ? `/seller_produk.php?id_produk=${id_produk}` : '/seller_produk.php', {
+        method: id_produk ? 'PUT' : 'POST',
+        body: fd,
+      });
     }
-    const db = loadDb();
-    let imageUrl = '';
-    if (imageFile) imageUrl = await readFileAsDataUrl(imageFile);
 
-    if (id) {
-      const p = db.products.find((x) => Number(x.id) === Number(id));
+    const db = loadDb();
+    let fotoUrl = '';
+    if (fotoFile) fotoUrl = await readFileAsDataUrl(fotoFile);
+
+    if (id_produk) {
+      const p = db.produk.find((x) => Number(x.id_produk) === Number(id_produk));
       if (!p) throw new Error('Produk tidak ditemukan.');
-      const delta = Number(stock) - Number(p.stock);
-      p.name = name.trim();
-      p.category_id = Number(category_id);
-      p.price = Math.max(0, Number(price));
-      p.stock = Math.max(0, Number(stock));
-      p.description = (description || '').trim();
-      p.unit_label = unit_label || p.unit_label || 'porsi';
-      if (imageUrl) p.image_url = imageUrl;
-      if (delta !== 0) {
-        db.stock_movements.unshift({
-          id: nextId(db.stock_movements),
-          product_id: p.id,
-          order_id: null,
-          delta,
-          reason: delta > 0 ? 'seller_restock' : 'manual_adjust',
-          note: `Penyesuaian stok manual oleh penjual (${delta > 0 ? '+' : ''}${delta})`,
-          created_at: new Date().toISOString(),
-        });
-      }
+      p.nama_produk = nama_produk.trim();
+      p.kategori = kategori; // 'Makanan' | 'Minuman'
+      p.deskripsi_produk = (deskripsi_produk || '').trim();
+      p.harga = numHarga;
+      p.stok = numStok;
+      p.status_produk = status_produk; // 'Aktif' | 'Nonaktif'
+      if (fotoUrl) p.foto_produk = fotoUrl;
       saveDb(db);
       return p;
     }
 
     const created = {
-      id: nextId(db.products),
-      store_id: Number(store_id),
-      category_id: Number(category_id),
-      name: name.trim(),
-      description: (description || '').trim(),
-      price: Math.max(0, Number(price)),
-      stock: Math.max(0, Number(stock)),
-      unit_label,
-      image_url: imageUrl || image_preset,
-      is_active: true,
+      id_produk: nextId(db.produk, 'id_produk'),
+      id_toko: Number(id_toko),
+      nama_produk: nama_produk.trim(),
+      kategori,
+      deskripsi_produk: (deskripsi_produk || '').trim(),
+      harga: numHarga,
+      stok: numStok,
+      foto_produk: fotoUrl || foto_preset,
+      status_produk,
     };
-    db.products.push(created);
+    db.produk.push(created);
     saveDb(db);
     return created;
   },
 
-  async deleteProduct(id) {
+  /**
+   * Mematuhi FK ON DELETE RESTRICT pada detail_pesanan:
+   * - Jika produk sudah pernah dipesan -> soft delete (`status_produk = 'Nonaktif', stok = 0`).
+   * - Jika belum pernah dipesan -> hard delete.
+   */
+  async deleteOrArchiveProduk(id_produk) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/products/${id}`, { method: 'DELETE' });
+      return httpRequest(`/seller_produk.php?id_produk=${id_produk}`, { method: 'DELETE' });
     }
     const db = loadDb();
-    db.products = db.products.filter((p) => Number(p.id) !== Number(id));
+    const p = db.produk.find((x) => Number(x.id_produk) === Number(id_produk));
+    if (!p) throw new Error('Produk tidak ditemukan.');
+    const hasOrder = db.detail_pesanan.some((dp) => Number(dp.id_produk) === Number(id_produk));
+    if (hasOrder) {
+      p.status_produk = 'Nonaktif';
+      p.stok = 0;
+      saveDb(db);
+      return { mode: 'soft_delete', message: 'Produk memiliki riwayat pesanan (FK RESTRICT), sehingga dinonaktifkan & stok diset 0.' };
+    }
+    db.produk = db.produk.filter((x) => Number(x.id_produk) !== Number(id_produk));
     saveDb(db);
-    return { ok: true };
+    return { mode: 'hard_delete', message: 'Produk berhasil dihapus permanen.' };
   },
 
-  // ---------------- ORDERS (TANPA LOGIN) ----------------
-  /**
-   * Simulasi transaksi atomik SQL saat checkout pembeli.
-   * Jika ada item yang stoknya kurang, lempar error 409 agar UI menampilkan Error State.
-   */
-  async createOrder({ store_id, buyer_name, buyer_wa, delivery_method, meetup_point, payment_method, proofFile, items, simulateStockConflict = false }) {
+  // ---------------- PESANAN & DETAIL_PESANAN (TRANSAKSI ATOMIK) ----------------
+  async createPesanan({
+    id_toko,
+    nama_pembeli,
+    no_wa_pembeli,
+    metode_pengambilan,
+    lokasi_kampus,
+    catatan_pembeli,
+    items,
+    buktiQrisFile = null,
+    simulateStockConflict = false,
+  }) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
       const fd = new FormData();
-      fd.append('store_id', store_id);
-      fd.append('buyer_name', buyer_name);
-      fd.append('buyer_wa', buyer_wa);
-      fd.append('delivery_method', delivery_method);
-      fd.append('meetup_point', meetup_point);
-      fd.append('payment_method', payment_method);
+      fd.append('id_toko', id_toko);
+      fd.append('nama_pembeli', nama_pembeli);
+      fd.append('no_wa_pembeli', no_wa_pembeli);
+      fd.append('metode_pengambilan', metode_pengambilan);
+      fd.append('lokasi_kampus', lokasi_kampus);
+      fd.append('catatan_pembeli', catatan_pembeli || '');
       fd.append('items', JSON.stringify(items));
-      if (proofFile) fd.append('payment_proof', proofFile);
-      return httpRequest('/orders', { method: 'POST', body: fd });
+      if (buktiQrisFile) fd.append('bukti_qris', buktiQrisFile);
+      return httpRequest('/orders.php', { method: 'POST', body: fd });
     }
 
     const db = loadDb();
     if (simulateStockConflict && items.length > 0) {
       const first = items[0];
       const err = new Error(
-        `Sisa stok ${first.name} berubah menjadi ${Math.max(1, first.qty - 1)} porsi sebelum pesanan dibuat. Sesuaikan jumlah di keranjang lalu kirim ulang.`
+        `Sisa stok ${first.nama_produk} berubah menjadi ${Math.max(1, first.jumlah - 1)} porsi sebelum pesanan dibuat. Sesuaikan jumlah di keranjang lalu kirim ulang.`
       );
       err.status = 409;
       err.conflictTitle = 'Stok tidak mencukupi saat checkout';
       throw err;
     }
 
-    // Validasi stok setiap item
+    // Atomic validation before mutation (simulasi START TRANSACTION)
+    let totalHarga = 0;
+    const validated = [];
     for (const item of items) {
-      const prod = db.products.find((p) => Number(p.id) === Number(item.product_id));
-      if (!prod || prod.stock < item.qty) {
-        const sisa = prod ? prod.stock : 0;
+      const prod = db.produk.find((p) => Number(p.id_produk) === Number(item.id_produk));
+      const qty = Number(item.jumlah);
+      if (qty <= 0) throw new Error('Jumlah pesanan harus lebih dari 0 (chk_detail_jumlah).');
+      if (!prod || prod.status_produk !== 'Aktif' || prod.stok < qty) {
         const err = new Error(
-          `Sisa stok ${item.name} berubah menjadi ${sisa} ${prod?.unit_label || 'porsi'} sebelum pesanan dibuat. Sesuaikan jumlah di keranjang lalu kirim ulang.`
+          `Sisa stok ${item.nama_produk} berubah menjadi ${prod ? prod.stok : 0} sebelum pesanan dibuat. Sesuaikan jumlah di keranjang lalu kirim ulang.`
         );
         err.status = 409;
         err.conflictTitle = 'Stok tidak mencukupi saat checkout';
         throw err;
       }
+      const hargaSatuan = Number(prod.harga);
+      const subtotal = qty * hargaSatuan; // CHECK chk_detail_subtotal
+      totalHarga += subtotal;
+      validated.push({ prod, qty, hargaSatuan, subtotal });
     }
 
-    let proofUrl = '';
-    if (proofFile) {
-      proofUrl = await readFileAsDataUrl(proofFile);
-    }
+    let buktiUrl = '';
+    if (buktiQrisFile) buktiUrl = await readFileAsDataUrl(buktiQrisFile);
 
-    const orderId = nextId(db.orders);
-    const orderCode = generateOrderCode(db);
-    let totalAmount = 0;
+    const newPesananId = nextId(db.pesanan, 'id_pesanan');
+    const kodePesanan = generateKodePesanan(db);
 
-    const orderItems = items.map((item, idx) => {
-      const prod = db.products.find((p) => Number(p.id) === Number(item.product_id));
-      const subtotal = Number(prod.price) * Number(item.qty);
-      totalAmount += subtotal;
-      // Kurangi stok atomik + catat stock_movements
-      prod.stock -= Number(item.qty);
-      db.stock_movements.unshift({
-        id: nextId(db.stock_movements),
-        product_id: prod.id,
-        order_id: orderId,
-        delta: -Number(item.qty),
-        reason: 'checkout_deduct',
-        note: `Checkout pesanan #${orderCode}`,
-        created_at: new Date().toISOString(),
-      });
-      return {
-        id: idx + 1,
-        product_id: prod.id,
-        product_name: prod.name,
-        unit_price: prod.price,
-        qty: Number(item.qty),
+    const newPesanan = {
+      id_pesanan: newPesananId,
+      id_toko: Number(id_toko),
+      kode_pesanan: kodePesanan,
+      nama_pembeli: nama_pembeli.trim(),
+      no_wa_pembeli: no_wa_pembeli.trim(),
+      metode_pengambilan, // 'COD/Meet-up' | 'Delivery'
+      lokasi_kampus: lokasi_kampus.trim(),
+      catatan_pembeli: String(catatan_pembeli || '').trim() || null,
+      total_harga: totalHarga,
+      status_pesanan: 'Menunggu Konfirmasi',
+      alasan_penolakan: null,
+      tanggal_pesanan: formatDateTimeSql(),
+      bukti_qris_url: buktiUrl, // kolom migrasi opsional
+    };
+    db.pesanan.unshift(newPesanan);
+
+    const details = validated.map(({ prod, qty, hargaSatuan, subtotal }) => {
+      prod.stok -= qty; // kurangi stok atomik
+      const row = {
+        id_detail_pesanan: nextId(db.detail_pesanan, 'id_detail_pesanan'),
+        id_pesanan: newPesananId,
+        id_produk: prod.id_produk,
+        jumlah: qty,
+        harga_satuan: hargaSatuan,
         subtotal,
       };
+      db.detail_pesanan.push(row);
+      return { ...row, nama_produk: prod.nama_produk };
     });
 
-    const store = db.stores.find((s) => Number(s.id) === Number(store_id));
-    const order = {
-      id: orderId,
-      order_code: orderCode,
-      store_id: Number(store_id),
-      buyer_name: buyer_name.trim(),
-      buyer_wa: buyer_wa.trim(),
-      delivery_method,
-      meetup_point: meetup_point.trim(),
-      payment_method,
-      payment_proof_url: proofUrl,
-      total_amount: totalAmount,
-      status: 'pending',
-      reject_reason: '',
-      period_key: '2026-12',
-      created_at: new Date().toISOString(),
-      items: orderItems,
-    };
-    db.orders.unshift(order);
     saveDb(db);
-    return { ...order, store };
+    const toko = db.toko.find((t) => Number(t.id_toko) === Number(id_toko));
+    return { ...newPesanan, toko, detail_pesanan: details };
   },
 
-  async trackOrder(code, wa = '') {
+  async lacakPesanan(kode_pesanan, no_wa_pembeli = '') {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      const qs = new URLSearchParams({ code, wa }).toString();
-      return httpRequest(`/orders/track?${qs}`);
+      const qs = new URLSearchParams({ kode_pesanan, no_wa_pembeli }).toString();
+      return httpRequest(`/track.php?${qs}`);
     }
     const db = loadDb();
-    const cleanCode = String(code || '').replace(/^#/, '').trim().toUpperCase();
-    const cleanWa = String(wa || '').replace(/\D/g, '');
-    const order = db.orders.find((o) => o.order_code.toUpperCase() === cleanCode);
-    if (!order) throw new Error(`Kode pesanan #${cleanCode} tidak ditemukan.`);
+    const cleanCode = String(kode_pesanan || '').replace(/^#/, '').trim().toUpperCase();
+    const ps = db.pesanan.find((o) => o.kode_pesanan.toUpperCase() === cleanCode);
+    if (!ps) throw new Error(`Kode pesanan ${cleanCode} tidak ditemukan.`);
+    const cleanWa = String(no_wa_pembeli || '').replace(/\D/g, '');
     if (cleanWa && cleanWa.length >= 6) {
-      const orderWa = String(order.buyer_wa).replace(/\D/g, '');
+      const orderWa = String(ps.no_wa_pembeli).replace(/\D/g, '');
       if (!orderWa.endsWith(cleanWa.slice(-6)) && orderWa !== cleanWa) {
-        throw new Error('Nomor WhatsApp tidak cocok dengan kode pesanan tersebut.');
+        throw new Error('Nomor WA tidak cocok dengan kode pesanan tersebut.');
       }
     }
-    const store = db.stores.find((s) => Number(s.id) === Number(order.store_id));
-    return { ...order, store };
+    const toko = db.toko.find((t) => Number(t.id_toko) === Number(ps.id_toko));
+    const detail_pesanan = db.detail_pesanan
+      .filter((dp) => Number(dp.id_pesanan) === Number(ps.id_pesanan))
+      .map((dp) => {
+        const p = db.produk.find((x) => Number(x.id_produk) === Number(dp.id_produk));
+        return { ...dp, nama_produk: p?.nama_produk || `Produk #${dp.id_produk}` };
+      });
+    return { ...ps, toko, detail_pesanan };
   },
 
-  async getOrdersByStore(store_id) {
+  async getPesananByToko(id_toko) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/orders?store_id=${store_id}`);
+      return httpRequest(`/seller_pesanan.php?id_toko=${id_toko}`);
     }
     const db = loadDb();
-    return db.orders
-      .filter((o) => Number(o.store_id) === Number(store_id))
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return db.pesanan
+      .filter((ps) => Number(ps.id_toko) === Number(id_toko))
+      .sort((a, b) => String(b.tanggal_pesanan).localeCompare(String(a.tanggal_pesanan)))
+      .map((ps) => ({
+        ...ps,
+        detail_pesanan: db.detail_pesanan
+          .filter((dp) => Number(dp.id_pesanan) === Number(ps.id_pesanan))
+          .map((dp) => {
+            const p = db.produk.find((x) => Number(x.id_produk) === Number(dp.id_produk));
+            return { ...dp, nama_produk: p?.nama_produk || `Produk #${dp.id_produk}` };
+          }),
+      }));
   },
 
-  async updateOrderStatus(orderId, status, reject_reason = '') {
+  async updateStatusPesanan({ id_pesanan, id_toko, status_pesanan, alasan_penolakan = '' }) {
     if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/orders/${orderId}/status`, {
+      return httpRequest(`/seller_pesanan.php?id_pesanan=${id_pesanan}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, reject_reason }),
+        body: JSON.stringify({ id_toko, status_pesanan, alasan_penolakan }),
       });
     }
     const db = loadDb();
-    const order = db.orders.find((o) => Number(o.id) === Number(orderId));
-    if (!order) throw new Error('Pesanan tidak ditemukan.');
-    if (status === 'rejected' && !String(reject_reason).trim()) {
-      throw new Error('Alasan penolakan wajib diisi.');
+    const ps = db.pesanan.find((o) => Number(o.id_pesanan) === Number(id_pesanan));
+    if (!ps) throw new Error('Pesanan tidak ditemukan.');
+    if (status_pesanan === 'Dibatalkan' && !String(alasan_penolakan).trim()) {
+      throw new Error('Alasan penolakan wajib diisi saat membatalkan pesanan.');
     }
 
-    const prevStatus = order.status;
-    order.status = status;
+    const prevStatus = ps.status_pesanan;
+    ps.status_pesanan = status_pesanan;
 
-    if (status === 'rejected' && prevStatus !== 'rejected') {
-      order.reject_reason = reject_reason.trim();
-      // Pengembalian stok otomatis saat pesanan ditolak
-      for (const item of order.items) {
-        const prod = db.products.find((p) => Number(p.id) === Number(item.product_id));
-        if (prod) {
-          prod.stock += Number(item.qty);
-          db.stock_movements.unshift({
-            id: nextId(db.stock_movements),
-            product_id: prod.id,
-            order_id: order.id,
-            delta: Number(item.qty),
-            reason: 'order_rejected_restore',
-            note: `Stok kembali otomatis — pesanan #${order.order_code} ditolak`,
-            created_at: new Date().toISOString(),
-          });
-        }
+    if (status_pesanan === 'Dibatalkan' && prevStatus !== 'Dibatalkan') {
+      ps.alasan_penolakan = String(alasan_penolakan).trim();
+      // Pengembalian stok otomatis dalam transaksi pembatalan
+      const items = db.detail_pesanan.filter((dp) => Number(dp.id_pesanan) === Number(ps.id_pesanan));
+      for (const dp of items) {
+        const p = db.produk.find((x) => Number(x.id_produk) === Number(dp.id_produk));
+        if (p) p.stok += Number(dp.jumlah);
       }
     }
-
     saveDb(db);
-    return order;
+    return ps;
   },
 
-  // ---------------- ADMIN & REPORTS ----------------
-  async getAdminUsers() {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) return httpRequest('/admin/users');
+  // ---------------- ADMIN: PENGGUNA & VIEW LAPORAN ----------------
+  async getPenggunaAdmin() {
+    if (!API_CONFIG.USE_MOCK_FALLBACK) return httpRequest('/admin_pengguna.php');
     const db = loadDb();
-    return db.users.map(({ password: _, ...u }) => ({
-      ...u,
-      store_count: db.stores.filter((s) => Number(s.owner_id) === Number(u.id)).length,
-    }));
-  },
-
-  async toggleUserStatus(userId) {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/admin/users/${userId}/status`, { method: 'PATCH' });
-    }
-    const db = loadDb();
-    const u = db.users.find((x) => Number(x.id) === Number(userId));
-    if (!u) throw new Error('Pengguna tidak ditemukan.');
-    if (u.role === 'admin') throw new Error('Akun Admin utama tidak dapat dinonaktifkan.');
-    u.status = u.status === 'active' ? 'suspended' : 'active';
-    saveDb(db);
-    return u;
-  },
-
-  async getStoreReport(store_id, period = 'all') {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/reports/store?store_id=${store_id}&period=${period}`);
-    }
-    const db = loadDb();
-    let orders = db.orders.filter((o) => Number(o.store_id) === Number(store_id));
-    if (period !== 'all') orders = orders.filter((o) => o.period_key === period);
-    const completed = orders.filter((o) => o.status === 'completed');
-    const rejected = orders.filter((o) => o.status === 'rejected');
-    const revenue = completed.reduce((sum, o) => sum + Number(o.total_amount), 0);
-    const qrisCount = completed.filter((o) => o.payment_method === 'qris').length;
-    const codCount = completed.filter((o) => o.payment_method === 'cod').length;
-    const totalDone = completed.length || 0;
-    const qrisPct = totalDone ? Math.round((qrisCount / totalDone) * 100) : 0;
-    const codPct = totalDone ? 100 - qrisPct : 0;
-    return {
-      revenue,
-      completedCount: totalDone,
-      rejectedCount: rejected.length,
-      qrisCount,
-      codCount,
-      qrisPct,
-      codPct,
-      orders,
-    };
-  },
-
-  async getAdminReport(period = 'all') {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) {
-      return httpRequest(`/reports/admin?period=${period}`);
-    }
-    const db = loadDb();
-    const rows = db.stores.map((s) => {
-      let orders = db.orders.filter((o) => Number(o.store_id) === Number(s.id));
-      if (period !== 'all') orders = orders.filter((o) => o.period_key === period);
-      const completed = orders.filter((o) => o.status === 'completed');
-      const qrisCount = completed.filter((o) => o.payment_method === 'qris').length;
-      const codCount = completed.filter((o) => o.payment_method === 'cod').length;
-      const revenue = completed.reduce((sum, o) => sum + Number(o.total_amount), 0);
-      return {
-        store_id: s.id,
-        store_name: s.name,
-        org_name: s.org_short || s.org_name,
-        status: s.verification_status,
-        completedCount: completed.length,
-        qrisCount,
-        codCount,
-        revenue,
-      };
+    const admins = db.admin.map(stripAdmin);
+    const sellers = db.seller.map((s) => {
+      const tokoCount = db.toko.filter((t) => Number(t.id_seller) === Number(s.id_seller)).length;
+      return { ...stripSeller(s), jumlah_toko: tokoCount };
     });
-    const totalRevenue = rows.reduce((sum, r) => sum + r.revenue, 0);
-    const totalCompleted = rows.reduce((sum, r) => sum + r.completedCount, 0);
-    const totalQris = rows.reduce((sum, r) => sum + r.qrisCount, 0);
-    const totalCod = rows.reduce((sum, r) => sum + r.codCount, 0);
-    const qrisRatio = totalCompleted ? Math.round((totalQris / totalCompleted) * 100) : 0;
-    return { rows, totalRevenue, totalCompleted, totalQris, totalCod, qrisRatio };
+    return { admin: admins, seller: sellers };
   },
 
-  async getStockMovements() {
-    if (!API_CONFIG.USE_MOCK_FALLBACK) return httpRequest('/stock-movements');
-    const db = loadDb();
-    const prodMap = Object.fromEntries(db.products.map((p) => [Number(p.id), p]));
-    return db.stock_movements.slice(0, 30).map((m) => ({
-      ...m,
-      product_name: prodMap[Number(m.product_id)]?.name || `Produk #${m.product_id}`,
-    }));
+  async getLaporanPenjualanToko() {
+    if (!API_CONFIG.USE_MOCK_FALLBACK) return httpRequest('/admin_laporan.php?type=toko');
+    return viewLaporanPenjualanToko(loadDb());
+  },
+
+  async getRincianPesanan({ id_toko = '' } = {}) {
+    if (!API_CONFIG.USE_MOCK_FALLBACK) {
+      return httpRequest(`/admin_laporan.php?type=rincian${id_toko ? `&id_toko=${id_toko}` : ''}`);
+    }
+    return viewRincianPesanan(loadDb(), { id_toko });
   },
 };

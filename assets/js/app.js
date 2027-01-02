@@ -1,7 +1,6 @@
 /**
  * Danusaurus — App Bootstrap, Router & Shared Overlays
- * Menghubungkan Customer Portal, Seller Portal, dan Admin Portal
- * melalui Event Delegation murni (Vanilla JS ES Modules).
+ * Selaras penuh dengan kontrak `db_danusaurus` (6 tabel + 3 VIEW).
  */
 
 import { api, resetDemoDatabase } from './api.js';
@@ -26,50 +25,45 @@ const rootEl = document.getElementById('app');
 
 let pendingProofFile = null;
 let pdpQty = 1;
-let cachedSellerReport = null;
-let cachedAdminReport = null;
-let cachedStockMovements = [];
 
 /* ---------------- DATA LOADERS ---------------- */
-async function refreshCatalog() {
-  state.catalog = await api.getCatalog({
+async function refreshKatalog() {
+  state.katalog = await api.getKatalog({
     q: state.searchQuery,
-    category_id: state.selectedCategoryId,
-    store_id: state.selectedStoreId,
+    kategori: state.selectedKategori,
+    id_toko: state.selectedTokoId,
   });
 }
 
 async function refreshSellerData() {
   if (!state.user || state.user.role !== 'seller') return;
-  state.sellerStores = await api.getStores({ owner_id: state.user.id });
-  state.categories = await api.getCategories();
-  if (!state.activeStoreId && state.sellerStores.length > 0) {
-    const approved = state.sellerStores.find((s) => s.verification_status === 'approved');
-    state.activeStoreId = (approved || state.sellerStores[0]).id;
+  state.sellerTokoList = await api.getToko({ id_seller: state.user.id_seller });
+  if (!state.activeTokoId && state.sellerTokoList.length > 0) {
+    const approved = state.sellerTokoList.find((t) => t.status_verifikasi === 'Disetujui');
+    state.activeTokoId = (approved || state.sellerTokoList[0]).id_toko;
   }
-  if (state.activeStoreId && !state.sellerStores.some((s) => Number(s.id) === Number(state.activeStoreId))) {
-    state.activeStoreId = state.sellerStores[0]?.id || null;
+  if (state.activeTokoId && !state.sellerTokoList.some((t) => Number(t.id_toko) === Number(state.activeTokoId))) {
+    state.activeTokoId = state.sellerTokoList[0]?.id_toko || null;
   }
-  if (state.activeStoreId) {
-    state.sellerProducts = await api.getProducts(state.activeStoreId);
-    state.sellerOrders = await api.getOrdersByStore(state.activeStoreId);
-    cachedSellerReport = await api.getStoreReport(state.activeStoreId, state.sellerReportPeriod);
+  if (state.activeTokoId) {
+    state.sellerProdukList = await api.getProdukByToko(state.activeTokoId);
+    state.sellerPesananList = await api.getPesananByToko(state.activeTokoId);
+    state.sellerRincianList = await api.getRincianPesanan({ id_toko: state.activeTokoId });
   } else {
-    state.sellerProducts = [];
-    state.sellerOrders = [];
-    cachedSellerReport = null;
+    state.sellerProdukList = [];
+    state.sellerPesananList = [];
+    state.sellerRincianList = [];
   }
 }
 
 async function refreshAdminData() {
-  state.adminStores = await api.getStores();
-  state.categories = await api.getCategories();
-  state.adminUsers = await api.getAdminUsers();
-  cachedAdminReport = await api.getAdminReport(state.adminReportPeriod);
-  cachedStockMovements = await api.getStockMovements();
-  if (!state.selectedAdminStoreId) {
-    const firstPending = state.adminStores.find((s) => s.verification_status === 'pending');
-    state.selectedAdminStoreId = (firstPending || state.adminStores[0])?.id || null;
+  state.adminTokoList = await api.getToko();
+  state.adminPengguna = await api.getPenggunaAdmin();
+  state.laporanTokoView = await api.getLaporanPenjualanToko();
+  state.rincianPesananView = await api.getRincianPesanan();
+  if (!state.selectedAdminTokoId) {
+    const pending = state.adminTokoList.find((t) => t.status_verifikasi === 'Menunggu Verifikasi');
+    state.selectedAdminTokoId = (pending || state.adminTokoList[0])?.id_toko || null;
   }
 }
 
@@ -77,44 +71,41 @@ async function refreshAdminData() {
 function renderProductModal() {
   const p = state.activeProductModal;
   if (!p) return '';
-  const isOut = Number(p.stock) <= 0;
   return `
     <div class="backdrop" data-action="close-backdrop">
       <div class="modal" role="dialog" aria-modal="true" aria-label="Detail produk">
         <div class="modal-header">
           <div class="text-xs text-muted">
-            Katalog / ${escapeHtml(p.category?.name || 'Menu')} / <strong>${escapeHtml(p.store?.name || '')}</strong>
+            Katalog / ${escapeHtml(p.kategori)} / <strong>${escapeHtml(p.nama_toko)}</strong>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" data-action="close-product" aria-label="Tutup">&times;</button>
         </div>
         <div class="modal-body">
           <div class="pdp-grid">
             <div class="flex-col gap-3">
-              <div class="pdp-media">${renderProductVisual(p, p.name)}</div>
+              <div class="pdp-media">${renderProductVisual(p, p.nama_produk)}</div>
               <div class="surface flex items-center justify-between gap-2" style="padding:10px 14px;">
-                <span class="text-xs fw-700">${escapeHtml(p.store?.name || '')} (Terverifikasi Admin)</span>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="view-store-menu" data-store-id="${p.store?.id}">Lihat Semua Menu Toko</button>
+                <span class="text-xs fw-700">${escapeHtml(p.nama_toko)} (Disetujui)</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="view-store-menu" data-id-toko="${p.id_toko}">Lihat Menu Toko</button>
               </div>
             </div>
             <div class="flex-col gap-3">
-              <span class="org-tag" style="align-self:flex-start;">${escapeHtml(p.store?.org_name || '')}</span>
-              <h2 class="text-2xl fw-700">${escapeHtml(p.name)}</h2>
-              <div class="text-2xl fw-700 text-forest tabular-nums">${formatRupiah(p.price)}</div>
-              <p class="text-sm text-muted" style="line-height:1.6;">${escapeHtml(p.description || 'Menu danusan segar buatan organisasi mahasiswa.')}</p>
+              <span class="org-tag" style="align-self:flex-start;">${escapeHtml(p.nama_organisasi)}</span>
+              <h2 class="text-2xl fw-700">${escapeHtml(p.nama_produk)}</h2>
+              <div class="text-2xl fw-700 text-forest tabular-nums">${formatRupiah(p.harga)}</div>
+              <p class="text-sm text-muted" style="line-height:1.6;">${escapeHtml(p.deskripsi_produk || '-')}</p>
               <div class="flex items-center gap-2">
-                <span class="badge badge--approved">Disetujui</span>
-                <span class="text-xs fw-600 ${isOut ? 'text-danger' : 'text-muted'}">
-                  ${isOut ? 'Stok Habis' : `Stok tersedia: ${p.stock} ${escapeHtml(p.unit_label || 'porsi')}`}
-                </span>
+                <span class="badge badge--approved">Aktif</span>
+                <span class="text-xs fw-600 text-muted">Stok tersedia: ${p.stok}</span>
               </div>
               <div class="flex items-center gap-3 mt-3 flex-wrap">
                 <div class="qty-stepper">
                   <button type="button" data-action="pdp-qty" data-delta="-1" ${pdpQty <= 1 ? 'disabled' : ''}>−</button>
-                  <span id="pdp-qty-val">${pdpQty}</span>
-                  <button type="button" data-action="pdp-qty" data-delta="1" ${pdpQty >= p.stock ? 'disabled' : ''}>+</button>
+                  <span>${pdpQty}</span>
+                  <button type="button" data-action="pdp-qty" data-delta="1" ${pdpQty >= p.stok ? 'disabled' : ''}>+</button>
                 </div>
-                <button type="button" class="btn btn-primary flex-1" data-action="pdp-add" data-product-id="${p.id}" ${isOut ? 'disabled' : ''}>
-                  ${isOut ? 'Stok Habis' : `Tambah ke Keranjang | ${formatRupiah(p.price * pdpQty)}`}
+                <button type="button" class="btn btn-primary flex-1" data-action="pdp-add" data-id-produk="${p.id_produk}">
+                  Tambah ke Keranjang | ${formatRupiah(p.harga * pdpQty)}
                 </button>
               </div>
             </div>
@@ -127,9 +118,9 @@ function renderProductModal() {
 
 function renderCartDrawer() {
   if (!state.cartDrawerOpen) return '';
-  const { items, store_name } = state.cart;
+  const { items, nama_toko } = state.cart;
   const total = getCartTotal();
-  const totalCount = items.reduce((s, i) => s + Number(i.qty), 0);
+  const totalCount = items.reduce((s, i) => s + Number(i.jumlah), 0);
 
   return `
     <div class="backdrop backdrop--drawer" data-action="close-backdrop">
@@ -137,14 +128,14 @@ function renderCartDrawer() {
         <div class="drawer-header">
           <div>
             <h2 class="text-lg fw-700">Keranjang Belanja (1 Toko)</h2>
-            ${store_name ? `<div class="text-xs text-muted">Toko aktif: <strong>${escapeHtml(store_name)}</strong></div>` : ''}
+            ${nama_toko ? `<div class="text-xs text-muted">Toko aktif: <strong>${escapeHtml(nama_toko)}</strong></div>` : ''}
           </div>
           <button type="button" class="btn btn-ghost btn-sm" data-action="close-cart" aria-label="Tutup">&times;</button>
         </div>
 
         <div class="drawer-body">
           <div class="cart-rule-box">
-            <strong>Aturan 1 Keranjang = 1 Toko.</strong> Jika memilih produk dari toko lain, isi keranjang saat ini akan diganti setelah konfirmasi.
+            <strong>Aturan 1 Pesanan = 1 Toko.</strong> Jika memilih produk dari toko lain, isi keranjang saat ini akan diganti setelah konfirmasi.
           </div>
 
           ${items.length === 0 ? `
@@ -159,17 +150,17 @@ function renderCartDrawer() {
                 .map(
                   (i) => `
                   <div class="cart-item">
-                    <div class="cart-item__thumb">${renderProductVisual({ image_url: i.image_url, name: i.name }, i.name)}</div>
+                    <div class="cart-item__thumb">${renderProductVisual({ foto_produk: i.foto_produk, nama_produk: i.nama_produk }, i.nama_produk)}</div>
                     <div class="flex-1 flex-col gap-1" style="min-width:0;">
-                      <div class="text-sm fw-700 truncate">${escapeHtml(i.name)}</div>
-                      <div class="text-xs text-muted tabular-nums">${i.qty} &times; ${formatRupiah(i.price)}</div>
+                      <div class="text-sm fw-700 truncate">${escapeHtml(i.nama_produk)}</div>
+                      <div class="text-xs text-muted tabular-nums">${i.jumlah} &times; ${formatRupiah(i.harga_satuan)}</div>
                       <div class="flex items-center justify-between mt-1">
                         <div class="qty-stepper">
-                          <button type="button" data-action="cart-qty" data-product-id="${i.product_id}" data-delta="-1">−</button>
-                          <span>${i.qty}</span>
-                          <button type="button" data-action="cart-qty" data-product-id="${i.product_id}" data-delta="1">+</button>
+                          <button type="button" data-action="cart-qty" data-id-produk="${i.id_produk}" data-delta="-1">−</button>
+                          <span>${i.jumlah}</span>
+                          <button type="button" data-action="cart-qty" data-id-produk="${i.id_produk}" data-delta="1">+</button>
                         </div>
-                        <span class="text-sm fw-700 text-forest tabular-nums">${formatRupiah(i.price * i.qty)}</span>
+                        <span class="text-sm fw-700 text-forest tabular-nums">${formatRupiah(i.harga_satuan * i.jumlah)}</span>
                       </div>
                     </div>
                   </div>
@@ -184,7 +175,7 @@ function renderCartDrawer() {
         ${items.length > 0 ? `
           <div class="drawer-footer flex-col gap-3">
             <div class="flex items-center justify-between">
-              <span class="text-sm fw-600">Total Pembayaran (${totalCount} item)</span>
+              <span class="text-sm fw-600">Total Harga (${totalCount} item)</span>
               <span class="text-lg fw-700 text-forest tabular-nums">${formatRupiah(total)}</span>
             </div>
             <button type="button" class="btn btn-primary btn-lg w-full" data-action="goto-checkout">Lanjut ke Checkout (Tanpa Login)</button>
@@ -207,9 +198,9 @@ function renderSwitchStoreModal() {
         </div>
         <div class="modal-body">
           <p class="text-sm text-muted" style="line-height:1.55;">
-            Keranjang saat ini berisi menu dari <strong>${escapeHtml(state.cart.store_name)}</strong>.
-            Karena aturan marketplace adalah <strong>1 checkout = 1 toko</strong>, mengganti ke
-            <strong>${escapeHtml(pending.product.store.name)}</strong> akan mengosongkan keranjang sebelumnya.
+            Keranjang saat ini berisi menu dari <strong>${escapeHtml(state.cart.nama_toko)}</strong>.
+            Sesuai skema <code>pesanan</code> (<strong>1 pesanan = 1 toko</strong>), mengganti ke
+            <strong>${escapeHtml(pending.product.nama_toko)}</strong> akan mengosongkan keranjang sebelumnya.
           </p>
         </div>
         <div class="modal-footer">
@@ -244,83 +235,57 @@ function renderUiShowcaseModal() {
         <div class="modal-header">
           <div>
             <h2 class="text-lg fw-700">Danusaurus: Design System, Komponen &amp; UI States</h2>
-            <p class="text-xs text-muted">Token warna CSS, badge status, dan 3 state antarmuka wajib sesuai dokumen referensi.</p>
+            <p class="text-xs text-muted">Palet CSS custom properties, status badge, dan 3 UI states sesuai referensi PDF.</p>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" data-action="close-ui-showcase">&times;</button>
         </div>
         <div class="modal-body flex-col gap-5">
-          <div>
-            <h3 class="text-sm fw-700 mb-2">Palet Warna (CSS Custom Properties)</h3>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;">
-              ${[
-                ['--bg-canvas', '#F7F6F2', 'Kanvas'],
-                ['--bg-surface', '#FFFFFF', 'Kartu & form'],
-                ['--bg-cream', '#FBF5E9', 'Pita katalog'],
-                ['--text-ink', '#16241C', 'Ink 15.9:1'],
-                ['--text-muted', '#4E5D55', 'Muted 6.7:1'],
-                ['--brand-forest', '#145320', 'Forest 9.3:1'],
-                ['--brand-primary', '#15803D', 'CTA 5.0:1'],
-                ['--brand-soft', '#E6F4EB', 'Tint aktif'],
-                ['--accent-amber', '#845309', 'Amber 5.0:1'],
-                ['--status-danger', '#B91C1C', 'Danger 6.5:1'],
-              ]
-                .map(
-                  ([varName, hex, desc]) => `
-                  <div class="surface" style="padding:8px;">
-                    <div style="height:36px;border-radius:6px;background:${hex};border:1px solid var(--border-hairline);"></div>
-                    <div class="font-mono text-xs fw-700 mt-1">${hex}</div>
-                    <div class="text-xs text-muted">${desc}</div>
-                  </div>
-                `
-                )
-                .join('')}
-            </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;">
+            ${[
+              ['#F7F6F2', 'Kanvas'],
+              ['#FFFFFF', 'Kartu & form'],
+              ['#FBF5E9', 'Pita katalog'],
+              ['#16241C', 'Ink 15.9:1'],
+              ['#4E5D55', 'Muted 6.7:1'],
+              ['#145320', 'Forest 9.3:1'],
+              ['#15803D', 'CTA 5.0:1'],
+              ['#E6F4EB', 'Tint aktif'],
+              ['#845309', 'Amber 5.0:1'],
+              ['#B91C1C', 'Danger 6.5:1'],
+            ]
+              .map(
+                ([hex, desc]) => `
+                <div class="surface" style="padding:8px;">
+                  <div style="height:36px;border-radius:6px;background:${hex};border:1px solid var(--border-hairline);"></div>
+                  <div class="font-mono text-xs fw-700 mt-1">${hex}</div>
+                  <div class="text-xs text-muted">${desc}</div>
+                </div>
+              `
+              )
+              .join('')}
           </div>
 
-          <div>
-            <h3 class="text-sm fw-700 mb-2">Badge Status &amp; Tombol Utama</h3>
-            <div class="flex gap-2 flex-wrap mb-3">
-              <span class="badge badge--approved">Disetujui</span>
-              <span class="badge badge--pending">Menunggu Verifikasi</span>
-              <span class="badge badge--rejected">Ditolak</span>
-              <span class="badge badge--out">Stok Habis</span>
-              <span class="org-tag">HMTI · Himpunan</span>
+          <div class="kpi-grid-3">
+            <div class="state-card state-card--empty" style="padding:18px;">
+              <span class="state-kicker">Empty State</span>
+              <strong class="text-sm">Menu yang dicari tidak ditemukan</strong>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="reset-filters-close-showcase">Reset Filter &amp; Tampilkan Semua</button>
             </div>
-            <div class="flex gap-2 flex-wrap">
-              <button type="button" class="btn btn-primary btn-sm">Buat Pesanan</button>
-              <button type="button" class="btn btn-secondary btn-sm">Lihat Detail</button>
-              <button type="button" class="btn btn-danger btn-sm">Tolak Pesanan</button>
-              <button type="button" class="btn btn-wa btn-sm">Hubungi Pembeli</button>
+            <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:8px;">
+              <span class="state-kicker state-kicker--loading">Loading State</span>
+              <strong class="text-sm">Memuat katalog danusan kampus...</strong>
+              <div class="skeleton" style="height:44px;"></div>
             </div>
-          </div>
-
-          <div>
-            <h3 class="text-sm fw-700 mb-2">State Antarmuka (Empty, Loading, Error)</h3>
-            <div class="kpi-grid-3">
-              <div class="state-card state-card--empty" style="padding:18px;">
-                <span class="state-kicker">Empty State</span>
-                <strong class="text-sm">Menu yang dicari tidak ditemukan</strong>
-                <p class="text-xs text-muted">Tidak ada produk dari toko aktif yang cocok dengan filter.</p>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="reset-filters-close-showcase">Reset Filter &amp; Tampilkan Semua</button>
-              </div>
-              <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:8px;">
-                <span class="state-kicker state-kicker--loading">Loading State</span>
-                <strong class="text-sm">Memuat katalog danusan kampus...</strong>
-                <div class="skeleton" style="height:44px;"></div>
-                <div class="skeleton" style="height:12px;width:80%;"></div>
-              </div>
-              <div class="state-card state-card--error" style="padding:18px;">
-                <span class="state-kicker state-kicker--error">Error State</span>
-                <strong class="text-sm text-danger">Stok tidak mencukupi saat checkout</strong>
-                <p class="text-xs" style="color:#7F1D1D;">Sisa stok Risol Mayo (isi 4) berubah menjadi 2 porsi sebelum pesanan dibuat.</p>
-                <button type="button" class="btn btn-danger btn-sm" data-action="close-ui-showcase">Sesuaikan Jumlah di Keranjang</button>
-              </div>
+            <div class="state-card state-card--error" style="padding:18px;">
+              <span class="state-kicker state-kicker--error">Error State</span>
+              <strong class="text-sm text-danger">Stok tidak mencukupi saat checkout</strong>
+              <button type="button" class="btn btn-danger btn-sm" data-action="close-ui-showcase">Sesuaikan Jumlah di Keranjang</button>
             </div>
           </div>
 
           <div class="flex items-center justify-between pt-2" style="border-top:1px solid var(--border-hairline);">
-            <span class="text-xs text-muted">Skema MySQL tersedia di <code>/database/schema.sql</code> · REST client di <code>/assets/js/api.js</code></span>
-            <button type="button" class="btn btn-secondary btn-sm" data-action="reset-demo-db">Reset Data Demo</button>
+            <span class="text-xs text-muted">Tersinkron ke <code>db_danusaurus</code> (<code>01_schema.sql</code>, <code>02_seed.sql</code>, 3 VIEW).</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="reset-demo-db">Reset Seed Demo</button>
           </div>
         </div>
       </div>
@@ -331,8 +296,8 @@ function renderUiShowcaseModal() {
 /* ---------------- RENDER ENGINE ---------------- */
 function render() {
   let viewHtml = '';
-  if (state.portal === 'seller') viewHtml = renderSellerPortal(cachedSellerReport);
-  else if (state.portal === 'admin') viewHtml = renderAdminPortal(cachedAdminReport, cachedStockMovements);
+  if (state.portal === 'seller') viewHtml = renderSellerPortal();
+  else if (state.portal === 'admin') viewHtml = renderAdminPortal();
   else viewHtml = renderCustomerPortal();
 
   rootEl.innerHTML =
@@ -346,39 +311,40 @@ function render() {
 
 /* ---------------- CART HELPERS ---------------- */
 function addToCart(product, qty = 1, forceReplace = false) {
-  if (!product || Number(product.stock) <= 0) {
-    showToast('Stok produk sedang habis.', 'danger');
+  if (!product || Number(product.stok) <= 0) {
+    showToast('Stok produk habis.', 'danger');
     return;
   }
-  const storeId = Number(product.store?.id || product.store_id);
-  const storeName = product.store?.name || 'Toko Danus';
-
-  if (state.cart.store_id && Number(state.cart.store_id) !== storeId && state.cart.items.length > 0 && !forceReplace) {
+  const tokoId = Number(product.id_toko);
+  if (state.cart.id_toko && Number(state.cart.id_toko) !== tokoId && state.cart.items.length > 0 && !forceReplace) {
     state.switchStoreConfirm = { product, qty };
     render();
     return;
   }
-
-  if (forceReplace || !state.cart.store_id || Number(state.cart.store_id) !== storeId) {
-    state.cart = { store_id: storeId, store_name: storeName, items: [] };
+  if (forceReplace || !state.cart.id_toko || Number(state.cart.id_toko) !== tokoId) {
+    state.cart = {
+      id_toko: tokoId,
+      nama_toko: product.nama_toko,
+      kontak_toko: product.kontak_toko || '',
+      items: [],
+    };
   }
-
-  const existing = state.cart.items.find((i) => Number(i.product_id) === Number(product.id));
+  const existing = state.cart.items.find((i) => Number(i.id_produk) === Number(product.id_produk));
   if (existing) {
-    existing.qty = Math.min(Number(product.stock), existing.qty + qty);
+    existing.jumlah = Math.min(Number(product.stok), existing.jumlah + qty);
   } else {
     state.cart.items.push({
-      product_id: Number(product.id),
-      name: product.name,
-      price: Number(product.price),
-      qty: Math.min(Number(product.stock), qty),
-      image_url: product.image_url,
+      id_produk: Number(product.id_produk),
+      nama_produk: product.nama_produk,
+      harga_satuan: Number(product.harga),
+      jumlah: Math.min(Number(product.stok), qty),
+      foto_produk: product.foto_produk,
     });
   }
   saveCart();
   state.activeProductModal = null;
   state.switchStoreConfirm = null;
-  showToast(`${product.name} ditambahkan ke keranjang.`, 'success');
+  showToast(`${product.nama_produk} ditambahkan ke keranjang.`, 'success');
   render();
 }
 
@@ -387,21 +353,23 @@ function captureCheckoutDraft() {
   if (!form) return;
   state._checkoutDraft = {
     ...(state._checkoutDraft || {}),
-    buyer_name: form.querySelector('[name="buyer_name"]')?.value || '',
-    buyer_wa: form.querySelector('[name="buyer_wa"]')?.value || '',
-    meetup_point: form.querySelector('[name="meetup_point"]')?.value || '',
-    delivery_method: form.querySelector('[name="delivery_method"]:checked')?.value || state._checkoutDraft?.delivery_method || 'meetup',
-    payment_method: form.querySelector('[name="payment_method"]')?.value || state._checkoutDraft?.payment_method || 'cod',
+    nama_pembeli: form.querySelector('[name="nama_pembeli"]')?.value || '',
+    no_wa_pembeli: form.querySelector('[name="no_wa_pembeli"]')?.value || '',
+    lokasi_kampus: form.querySelector('[name="lokasi_kampus"]')?.value || '',
+    catatan_pembeli: form.querySelector('[name="catatan_pembeli"]')?.value || '',
+    metode_pengambilan:
+      form.querySelector('[name="metode_pengambilan"]:checked')?.value ||
+      state._checkoutDraft?.metode_pengambilan ||
+      'COD/Meet-up',
   };
 }
 
-/* ---------------- GLOBAL EVENT DELEGATION ---------------- */
+/* ---------------- GLOBAL EVENTS ---------------- */
 async function handleClick(e) {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
 
-  // Backdrop click only closes if target IS backdrop
   if (action === 'close-backdrop') {
     if (e.target !== el) return;
     state.activeProductModal = null;
@@ -419,13 +387,9 @@ async function handleClick(e) {
         const portal = el.dataset.portal;
         state.portal = portal;
         state.mobileSidebarOpen = false;
-        if (portal === 'customer') {
-          await refreshCatalog();
-        } else if (portal === 'seller') {
-          if (state.user?.role === 'seller') await refreshSellerData();
-        } else if (portal === 'admin') {
-          await refreshAdminData();
-        }
+        if (portal === 'customer') await refreshKatalog();
+        else if (portal === 'seller' && state.user?.role === 'seller') await refreshSellerData();
+        else if (portal === 'admin') await refreshAdminData();
         window.scrollTo({ top: 0, behavior: 'smooth' });
         render();
         break;
@@ -436,7 +400,7 @@ async function handleClick(e) {
         state.portal = 'customer';
         state.customerTab = el.dataset.tab;
         state.checkoutError = null;
-        if (state.customerTab === 'catalog') await refreshCatalog();
+        if (state.customerTab === 'catalog') await refreshKatalog();
         window.scrollTo({ top: 0, behavior: 'smooth' });
         render();
         break;
@@ -449,24 +413,24 @@ async function handleClick(e) {
       }
 
       case 'filter-category': {
-        state.selectedCategoryId = el.dataset.categoryId || '';
-        await refreshCatalog();
+        state.selectedKategori = el.dataset.kategori || '';
+        await refreshKatalog();
         render();
         break;
       }
 
       case 'filter-store': {
-        const sid = el.dataset.storeId;
-        state.selectedStoreId = String(state.selectedStoreId) === String(sid) ? '' : sid;
-        await refreshCatalog();
+        const sid = el.dataset.idToko;
+        state.selectedTokoId = String(state.selectedTokoId) === String(sid) ? '' : sid;
+        await refreshKatalog();
         render();
         document.getElementById('katalog-menu')?.scrollIntoView({ behavior: 'smooth' });
         break;
       }
 
       case 'clear-store-filter': {
-        state.selectedStoreId = '';
-        await refreshCatalog();
+        state.selectedTokoId = '';
+        await refreshKatalog();
         render();
         break;
       }
@@ -475,9 +439,9 @@ async function handleClick(e) {
         state.activeProductModal = null;
         state.portal = 'customer';
         state.customerTab = 'catalog';
-        state.selectedStoreId = el.dataset.storeId;
-        state.selectedCategoryId = '';
-        await refreshCatalog();
+        state.selectedTokoId = el.dataset.idToko;
+        state.selectedKategori = '';
+        await refreshKatalog();
         render();
         document.getElementById('katalog-menu')?.scrollIntoView({ behavior: 'smooth' });
         break;
@@ -489,9 +453,9 @@ async function handleClick(e) {
         state.portal = 'customer';
         state.customerTab = 'catalog';
         state.searchQuery = '';
-        state.selectedCategoryId = '';
-        state.selectedStoreId = '';
-        await refreshCatalog();
+        state.selectedKategori = '';
+        state.selectedTokoId = '';
+        await refreshKatalog();
         render();
         break;
       }
@@ -500,19 +464,19 @@ async function handleClick(e) {
         state.isLoadingCatalog = true;
         render();
         setTimeout(async () => {
-          await refreshCatalog();
+          await refreshKatalog();
           state.isLoadingCatalog = false;
           render();
-        }, 700);
+        }, 650);
         break;
       }
 
       case 'open-product': {
-        const pid = Number(el.dataset.productId);
-        const prod = state.catalog.products.find((p) => Number(p.id) === pid);
+        const pid = Number(el.dataset.idProduk);
+        const prod = state.katalog.produk.find((p) => Number(p.id_produk) === pid);
         if (prod) {
           state.activeProductModal = prod;
-          pdpQty = prod.stock > 0 ? 1 : 0;
+          pdpQty = 1;
           render();
         }
         break;
@@ -527,28 +491,25 @@ async function handleClick(e) {
       case 'pdp-qty': {
         const p = state.activeProductModal;
         if (!p) break;
-        const delta = Number(el.dataset.delta);
-        pdpQty = Math.max(1, Math.min(Number(p.stock), pdpQty + delta));
+        pdpQty = Math.max(1, Math.min(Number(p.stok), pdpQty + Number(el.dataset.delta)));
         render();
         break;
       }
 
       case 'pdp-add': {
-        const p = state.activeProductModal;
-        if (p) addToCart(p, pdpQty);
+        if (state.activeProductModal) addToCart(state.activeProductModal, pdpQty);
         break;
       }
 
       case 'add-to-cart': {
-        const pid = Number(el.dataset.productId);
-        const prod = state.catalog.products.find((p) => Number(p.id) === pid);
+        const pid = Number(el.dataset.idProduk);
+        const prod = state.katalog.produk.find((p) => Number(p.id_produk) === pid);
         if (prod) addToCart(prod, 1);
         break;
       }
 
       case 'confirm-switch-store': {
-        const pending = state.switchStoreConfirm;
-        if (pending) addToCart(pending.product, pending.qty, true);
+        if (state.switchStoreConfirm) addToCart(state.switchStoreConfirm.product, state.switchStoreConfirm.qty, true);
         break;
       }
 
@@ -571,22 +532,20 @@ async function handleClick(e) {
       }
 
       case 'cart-qty': {
-        const pid = Number(el.dataset.productId);
+        const pid = Number(el.dataset.idProduk);
         const delta = Number(el.dataset.delta);
-        const item = state.cart.items.find((i) => Number(i.product_id) === pid);
-        const prod = state.catalog.products.find((p) => Number(p.id) === pid);
+        const item = state.cart.items.find((i) => Number(i.id_produk) === pid);
+        const prod = state.katalog.produk.find((p) => Number(p.id_produk) === pid);
         if (item) {
-          item.qty += delta;
-          if (prod && item.qty > prod.stock) {
-            item.qty = prod.stock;
-            showToast(`Maksimal stok tersedia: ${prod.stock}.`, 'amber');
+          item.jumlah += delta;
+          if (prod && item.jumlah > prod.stok) {
+            item.jumlah = prod.stok;
+            showToast(`Maksimal stok tersedia: ${prod.stok}.`, 'amber');
           }
-          if (item.qty <= 0) {
-            state.cart.items = state.cart.items.filter((i) => Number(i.product_id) !== pid);
-          }
+          if (item.jumlah <= 0) state.cart.items = state.cart.items.filter((i) => Number(i.id_produk) !== pid);
           if (state.cart.items.length === 0) {
-            state.cart.store_id = null;
-            state.cart.store_name = '';
+            state.cart.id_toko = null;
+            state.cart.nama_toko = '';
           }
           saveCart();
           render();
@@ -605,19 +564,17 @@ async function handleClick(e) {
         state.portal = 'customer';
         state.customerTab = 'checkout';
         state.checkoutError = null;
-        const store = state.catalog.stores.find((s) => Number(s.id) === Number(state.cart.store_id));
         if (!state._checkoutDraft) {
           state._checkoutDraft = {
-            buyer_name: '',
-            buyer_wa: '',
-            delivery_method: 'meetup',
-            meetup_point: '',
-            payment_method: store?.qris_image_url ? 'qris' : 'cod',
+            nama_pembeli: '',
+            no_wa_pembeli: '',
+            metode_pengambilan: 'COD/Meet-up',
+            lokasi_kampus: '',
+            catatan_pembeli: '',
+            useOptionalQris: false,
             proofPreview: '',
             proofName: '',
           };
-        } else if (!store?.qris_image_url) {
-          state._checkoutDraft.payment_method = 'cod';
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         render();
@@ -626,15 +583,7 @@ async function handleClick(e) {
 
       case 'select-delivery': {
         captureCheckoutDraft();
-        state._checkoutDraft.delivery_method = el.dataset.val;
-        render();
-        break;
-      }
-
-      case 'select-payment': {
-        if (el.disabled) break;
-        captureCheckoutDraft();
-        state._checkoutDraft.payment_method = el.dataset.val;
+        state._checkoutDraft.metode_pengambilan = el.dataset.val;
         render();
         break;
       }
@@ -655,21 +604,40 @@ async function handleClick(e) {
       }
 
       case 'copy-code': {
-        const code = '#' + el.dataset.code;
-        await copyToClipboard(code);
-        showToast(`Kode pesanan ${code} berhasil disalin.`, 'success');
+        await copyToClipboard(el.dataset.code);
+        showToast(`Kode pesanan ${el.dataset.code} berhasil disalin.`, 'success');
+        break;
+      }
+
+      case 'goto-track-order': {
+        const code = el.dataset.code || '';
+        const wa = el.dataset.wa || '';
+        state.portal = 'customer';
+        state.customerTab = 'track';
+        state.trackPrefillCode = code;
+        state.trackPrefillWa = wa;
+        state.trackError = '';
+        try {
+          state.trackedPesanan = await api.lacakPesanan(code, wa);
+        } catch (err) {
+          state.trackedPesanan = null;
+          state.trackError = err.message;
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
         break;
       }
 
       case 'quick-track-code': {
-        const code = el.dataset.code;
         state.portal = 'customer';
         state.customerTab = 'track';
+        state.trackPrefillCode = el.dataset.code || '';
+        state.trackPrefillWa = '';
         state.trackError = '';
         try {
-          state.trackedOrder = await api.trackOrder(code);
+          state.trackedPesanan = await api.lacakPesanan(el.dataset.code);
         } catch (err) {
-          state.trackedOrder = null;
+          state.trackedPesanan = null;
           state.trackError = err.message;
         }
         render();
@@ -684,7 +652,7 @@ async function handleClick(e) {
       }
 
       case 'demo-login': {
-        const user = await api.login(el.dataset.email, 'password123');
+        const user = await api.login(el.dataset.id, 'password123');
         state.user = user;
         saveSession();
         if (user.role === 'admin') {
@@ -692,10 +660,10 @@ async function handleClick(e) {
           await refreshAdminData();
         } else {
           state.portal = 'seller';
-          state.activeStoreId = null;
+          state.activeTokoId = null;
           await refreshSellerData();
         }
-        showToast(`Selamat datang, ${user.name}!`, 'success');
+        showToast(`Selamat datang, ${user.nama_seller || user.nama_admin}!`, 'success');
         render();
         break;
       }
@@ -703,9 +671,9 @@ async function handleClick(e) {
       case 'logout': {
         state.user = null;
         saveSession();
-        state.activeStoreId = null;
+        state.activeTokoId = null;
         state.portal = 'customer';
-        await refreshCatalog();
+        await refreshKatalog();
         showToast('Berhasil keluar dari akun.');
         render();
         break;
@@ -726,55 +694,54 @@ async function handleClick(e) {
       }
 
       case 'new-store-form': {
-        state.editingStoreId = null;
-        state.showStoreForm = true;
+        state.editingTokoId = null;
+        state.showTokoForm = true;
         render();
         document.getElementById('store-form-section')?.scrollIntoView({ behavior: 'smooth' });
         break;
       }
 
       case 'edit-store': {
-        state.editingStoreId = Number(el.dataset.storeId);
-        state.showStoreForm = true;
+        state.editingTokoId = Number(el.dataset.idToko);
+        state.showTokoForm = true;
         render();
         document.getElementById('store-form-section')?.scrollIntoView({ behavior: 'smooth' });
         break;
       }
 
       case 'cancel-store-form': {
-        state.editingStoreId = null;
-        state.showStoreForm = false;
+        state.editingTokoId = null;
+        state.showTokoForm = false;
         render();
         break;
       }
 
       case 'manage-store': {
-        state.activeStoreId = Number(el.dataset.storeId);
-        state.sellerTab = 'products';
+        state.activeTokoId = Number(el.dataset.idToko);
+        state.sellerTab = 'produk';
         await refreshSellerData();
         render();
         break;
       }
 
       case 'reset-product-form': {
-        state.editingProductId = null;
+        state.editingProdukId = null;
         render();
         break;
       }
 
       case 'edit-product': {
-        state.editingProductId = Number(el.dataset.productId);
+        state.editingProdukId = Number(el.dataset.idProduk);
         render();
         break;
       }
 
       case 'delete-product': {
-        const pid = Number(el.dataset.productId);
-        await api.deleteProduct(pid);
-        if (Number(state.editingProductId) === pid) state.editingProductId = null;
+        const res = await api.deleteOrArchiveProduk(Number(el.dataset.idProduk));
+        if (Number(state.editingProdukId) === Number(el.dataset.idProduk)) state.editingProdukId = null;
         await refreshSellerData();
-        await refreshCatalog();
-        showToast('Produk berhasil dihapus.');
+        await refreshKatalog();
+        showToast(res.message, res.mode === 'soft_delete' ? 'amber' : 'success');
         render();
         break;
       }
@@ -786,40 +753,47 @@ async function handleClick(e) {
       }
 
       case 'order-advance': {
-        const oid = Number(el.dataset.orderId);
-        const status = el.dataset.status;
-        await api.updateOrderStatus(oid, status);
+        await api.updateStatusPesanan({
+          id_pesanan: Number(el.dataset.idPesanan),
+          id_toko: state.activeTokoId,
+          status_pesanan: el.dataset.status,
+        });
         await refreshSellerData();
-        showToast('Status pesanan diperbarui.', 'success');
+        showToast(`Status diubah ke "${el.dataset.status}".`, 'success');
         render();
         break;
       }
 
       case 'order-reject': {
-        const oid = Number(el.dataset.orderId);
-        const reason = document.getElementById(`rej-reason-${oid}`)?.value || '';
+        const idp = Number(el.dataset.idPesanan);
+        const reason = document.getElementById(`rej-reason-${idp}`)?.value || '';
         if (!reason.trim()) {
-          showToast('Isi alasan penolakan terlebih dahulu.', 'danger');
-          document.getElementById(`rej-reason-${oid}`)?.focus();
+          showToast('Isi alasan_penolakan terlebih dahulu.', 'danger');
+          document.getElementById(`rej-reason-${idp}`)?.focus();
           return;
         }
-        await api.updateOrderStatus(oid, 'rejected', reason);
+        await api.updateStatusPesanan({
+          id_pesanan: idp,
+          id_toko: state.activeTokoId,
+          status_pesanan: 'Dibatalkan',
+          alasan_penolakan: reason,
+        });
         await refreshSellerData();
-        await refreshCatalog();
-        showToast('Pesanan ditolak & stok dikembalikan otomatis.', 'amber');
+        await refreshKatalog();
+        showToast('Pesanan dibatalkan & stok dikembalikan otomatis.', 'amber');
         render();
         break;
       }
 
       case 'preview-proof': {
-        const oid = Number(el.dataset.orderId);
-        const o = state.sellerOrders.find((x) => Number(x.id) === oid);
-        if (!o || !o.payment_proof_url) return;
+        const idp = Number(el.dataset.idPesanan);
+        const ps = state.sellerPesananList.find((x) => Number(x.id_pesanan) === idp);
+        if (!ps || !ps.bukti_qris_url) return;
         const html =
-          o.payment_proof_url === 'sample-qris'
-            ? renderProofSampleSvg(o.order_code, o.total_amount)
-            : `<img src="${escapeHtml(o.payment_proof_url)}" alt="Bukti QRIS" style="max-height:70vh;border-radius:8px;" />`;
-        state.lightbox = { title: `Bukti Transfer #${o.order_code}`, html };
+          ps.bukti_qris_url === 'sample-qris'
+            ? renderProofSampleSvg(ps.kode_pesanan, ps.total_harga)
+            : `<img src="${escapeHtml(ps.bukti_qris_url)}" alt="Bukti QRIS" style="max-height:70vh;border-radius:8px;" />`;
+        state.lightbox = { title: `Bukti QRIS — ${ps.kode_pesanan}`, html };
         render();
         break;
       }
@@ -835,75 +809,52 @@ async function handleClick(e) {
 
       case 'admin-queue-filter': {
         state.adminQueueFilter = el.dataset.filter;
-        state.selectedAdminStoreId = null;
+        state.selectedAdminTokoId = null;
         render();
         break;
       }
 
       case 'admin-select-store': {
-        state.selectedAdminStoreId = Number(el.dataset.storeId);
+        state.selectedAdminTokoId = Number(el.dataset.idToko);
         render();
         break;
       }
 
       case 'admin-preview-qris': {
-        const s = state.adminStores.find((x) => Number(x.id) === Number(el.dataset.storeId));
-        if (!s) break;
+        const t = state.adminTokoList.find((x) => Number(x.id_toko) === Number(el.dataset.idToko));
+        if (!t) break;
         state.lightbox = {
-          title: `QRIS Statis — ${s.name}`,
-          html: `<div style="width:240px;">${renderQrisVisual(s)}</div>`,
+          title: `QRIS Opsional — ${t.nama_toko}`,
+          html: `<div style="width:240px;">${renderQrisVisual(t)}</div>`,
         };
         render();
         break;
       }
 
       case 'admin-verify': {
-        const sid = Number(el.dataset.storeId);
-        const decision = el.dataset.decision;
+        const idToko = Number(el.dataset.idToko);
+        const status = el.dataset.status;
         const note = document.getElementById('admin-reject-note')?.value || '';
-        await api.verifyStore(sid, decision, note);
+        const adminId = state.user?.role === 'admin' ? state.user.id_admin : 1;
+        await api.verifikasiToko({
+          id_toko: idToko,
+          id_admin: adminId,
+          status_verifikasi: status,
+          catatan_admin: note,
+        });
         await refreshAdminData();
-        await refreshCatalog();
-        state.selectedAdminStoreId = null;
+        await refreshKatalog();
+        state.selectedAdminTokoId = null;
         showToast(
-          decision === 'approved'
-            ? 'Toko disetujui & langsung aktif di katalog!'
-            : 'Pengajuan toko ditolak dengan catatan.',
-          decision === 'approved' ? 'success' : 'amber'
+          status === 'Disetujui'
+            ? 'Toko Disetujui & aktif di v_katalog_produk_aktif!'
+            : 'Toko Ditolak dengan catatan_admin.',
+          status === 'Disetujui' ? 'success' : 'amber'
         );
         render();
         break;
       }
 
-      case 'edit-category': {
-        state.editingCategoryId = Number(el.dataset.categoryId);
-        render();
-        break;
-      }
-
-      case 'cancel-category-edit': {
-        state.editingCategoryId = null;
-        render();
-        break;
-      }
-
-      case 'delete-category': {
-        await api.deleteCategory(Number(el.dataset.categoryId));
-        await refreshAdminData();
-        showToast('Kategori dihapus.');
-        render();
-        break;
-      }
-
-      case 'toggle-user-status': {
-        await api.toggleUserStatus(Number(el.dataset.userId));
-        await refreshAdminData();
-        showToast('Status pengguna diperbarui.', 'success');
-        render();
-        break;
-      }
-
-      // -------- UI SHOWCASE / LIGHTBOX --------
       case 'close-lightbox': {
         state.lightbox = null;
         render();
@@ -930,8 +881,8 @@ async function handleClick(e) {
         state.uiShowcaseOpen = false;
         state.portal = 'customer';
         state.customerTab = 'catalog';
-        await refreshCatalog();
-        showToast('Database demo telah direset ke seed awal.', 'success');
+        await refreshKatalog();
+        showToast('Seed database db_danusaurus telah direset.', 'success');
         render();
         break;
       }
@@ -946,64 +897,57 @@ async function handleSubmit(e) {
   e.preventDefault();
 
   try {
-    // Search bar
     if (form.dataset.action === 'search-form') {
       state.searchQuery = form.querySelector('[name="q"]')?.value || '';
       state.portal = 'customer';
       state.customerTab = 'catalog';
-      await refreshCatalog();
+      await refreshKatalog();
       render();
       document.getElementById('katalog-menu')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
 
-    // Quick track hero
     if (form.dataset.action === 'quick-track') {
-      const code = form.querySelector('[name="code"]')?.value || '';
+      const code = form.querySelector('[name="kode_pesanan"]')?.value || '';
       state.customerTab = 'track';
       state.trackError = '';
       try {
-        state.trackedOrder = await api.trackOrder(code);
+        state.trackedPesanan = await api.lacakPesanan(code);
       } catch (err) {
-        state.trackedOrder = null;
+        state.trackedPesanan = null;
         state.trackError = err.message;
       }
       render();
       return;
     }
 
-    // Track order full form
     if (form.id === 'track-order-form') {
-      const code = form.querySelector('[name="code"]').value;
-      const wa = form.querySelector('[name="wa"]').value;
       state.trackError = '';
       try {
-        state.trackedOrder = await api.trackOrder(code, wa);
+        state.trackedPesanan = await api.lacakPesanan(
+          form.querySelector('[name="kode_pesanan"]').value,
+          form.querySelector('[name="no_wa_pembeli"]').value
+        );
       } catch (err) {
-        state.trackedOrder = null;
+        state.trackedPesanan = null;
         state.trackError = err.message;
       }
       render();
       return;
     }
 
-    // Checkout form
     if (form.id === 'checkout-form') {
       captureCheckoutDraft();
       const draft = state._checkoutDraft;
-      if (draft.payment_method === 'qris' && !pendingProofFile && !state.simulateStockError) {
-        showToast('Unggah screenshot bukti transfer QRIS (JPG/PNG maks 2MB).', 'danger');
-        return;
-      }
-      const order = await api.createOrder({
-        store_id: state.cart.store_id,
-        buyer_name: draft.buyer_name,
-        buyer_wa: draft.buyer_wa,
-        delivery_method: draft.delivery_method,
-        meetup_point: draft.meetup_point,
-        payment_method: draft.payment_method,
-        proofFile: pendingProofFile,
+      const pesanan = await api.createPesanan({
+        id_toko: state.cart.id_toko,
+        nama_pembeli: draft.nama_pembeli,
+        no_wa_pembeli: draft.no_wa_pembeli,
+        metode_pengambilan: draft.metode_pengambilan,
+        lokasi_kampus: draft.lokasi_kampus,
+        catatan_pembeli: draft.catatan_pembeli,
         items: state.cart.items,
+        buktiQrisFile: draft.useOptionalQris ? pendingProofFile : null,
         simulateStockConflict: state.simulateStockError,
       });
       pendingProofFile = null;
@@ -1011,20 +955,20 @@ async function handleSubmit(e) {
       state.simulateStockError = false;
       state.checkoutError = null;
       clearCart();
-      state.lastOrder = order;
+      state.lastPesanan = pesanan;
       state.customerTab = 'order-success';
-      await refreshCatalog();
-      showToast(`Pesanan #${order.order_code} berhasil dibuat!`, 'success');
+      await refreshKatalog();
+      showToast(`Pesanan ${pesanan.kode_pesanan} berhasil dibuat!`, 'success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       render();
       return;
     }
 
-    // Seller Login
     if (form.id === 'seller-login-form') {
-      const email = form.querySelector('[name="email"]').value;
-      const password = form.querySelector('[name="password"]').value;
-      const user = await api.login(email, password);
+      const user = await api.login(
+        form.querySelector('[name="identifier"]').value,
+        form.querySelector('[name="password"]').value
+      );
       state.user = user;
       saveSession();
       if (user.role === 'admin') {
@@ -1032,38 +976,37 @@ async function handleSubmit(e) {
         await refreshAdminData();
       } else {
         state.portal = 'seller';
-        state.activeStoreId = null;
+        state.activeTokoId = null;
         await refreshSellerData();
       }
-      showToast(`Selamat datang, ${user.name}!`, 'success');
+      showToast(`Selamat datang, ${user.nama_seller || user.nama_admin}!`, 'success');
       render();
       return;
     }
 
-    // Seller Register
     if (form.id === 'seller-register-form') {
-      const user = await api.register({
-        name: form.querySelector('[name="name"]').value,
+      const user = await api.registerSeller({
+        nim: form.querySelector('[name="nim"]').value,
+        nama_seller: form.querySelector('[name="nama_seller"]').value,
         email: form.querySelector('[name="email"]').value,
-        phone_wa: form.querySelector('[name="phone_wa"]').value,
+        no_hp: form.querySelector('[name="no_hp"]').value,
+        fakultas_prodi: form.querySelector('[name="fakultas_prodi"]').value,
         password: form.querySelector('[name="password"]').value,
       });
       state.user = user;
       saveSession();
       state.portal = 'seller';
-      state.sellerTab = 'stores';
-      state.showStoreForm = true;
+      state.sellerTab = 'toko';
+      state.showTokoForm = true;
       await refreshSellerData();
-      showToast('Akun penjual dibuat! Silakan ajukan toko pertamamu.', 'success');
+      showToast('Akun seller terdaftar! Silakan ajukan toko pertamamu.', 'success');
       render();
       return;
     }
 
-    // Seller Store Form
     if (form.id === 'seller-store-form') {
-      const id = form.querySelector('[name="id"]').value || null;
-      const permitFile = form.querySelector('[name="permit_doc"]').files[0] || null;
-      const qrisFile = form.querySelector('[name="qris_image"]').files[0] || null;
+      const permitFile = form.querySelector('[name="file_surat_izin"]').files[0] || null;
+      const qrisFile = form.querySelector('[name="qris_image"]')?.files[0] || null;
       if (permitFile) {
         const v = validatePermitFile(permitFile, 5);
         if (!v.ok) return showToast(v.error, 'danger');
@@ -1072,69 +1015,49 @@ async function handleSubmit(e) {
         const v = validateImageFile(qrisFile, 2);
         if (!v.ok) return showToast(v.error, 'danger');
       }
-      await api.submitStore({
-        id,
-        owner_id: state.user.id,
-        name: form.querySelector('[name="name"]').value,
-        org_name: form.querySelector('[name="org_name"]').value,
-        org_type: form.querySelector('[name="org_type"]').value,
-        description: form.querySelector('[name="description"]').value,
-        phone_wa: form.querySelector('[name="phone_wa"]').value,
+      await api.saveToko({
+        id_toko: form.querySelector('[name="id_toko"]').value || null,
+        id_seller: state.user.id_seller,
+        nama_toko: form.querySelector('[name="nama_toko"]').value,
+        deskripsi_toko: form.querySelector('[name="deskripsi_toko"]').value,
+        kontak_toko: form.querySelector('[name="kontak_toko"]').value,
+        nama_organisasi: form.querySelector('[name="nama_organisasi"]').value,
+        info_organisasi: form.querySelector('[name="info_organisasi"]').value,
         permitFile,
         qrisFile,
       });
-      state.editingStoreId = null;
-      state.showStoreForm = false;
+      state.editingTokoId = null;
+      state.showTokoForm = false;
       await refreshSellerData();
-      showToast('Pengajuan toko berhasil dikirim ke Admin untuk verifikasi.', 'success');
+      showToast('Pengajuan toko dikirim (status: Menunggu Verifikasi).', 'success');
       render();
       return;
     }
 
-    // Seller Product Form
     if (form.id === 'seller-product-form') {
-      const id = form.querySelector('[name="id"]').value || null;
-      const imageFile = form.querySelector('[name="image"]').files[0] || null;
-      if (imageFile) {
-        const v = validateImageFile(imageFile, 2);
+      const fotoFile = form.querySelector('[name="foto_produk"]').files[0] || null;
+      if (fotoFile) {
+        const v = validateImageFile(fotoFile, 2);
         if (!v.ok) return showToast(v.error, 'danger');
       }
-      await api.saveProduct({
-        id,
-        store_id: state.activeStoreId,
-        category_id: form.querySelector('[name="category_id"]').value,
-        name: form.querySelector('[name="name"]').value,
-        price: form.querySelector('[name="price"]').value,
-        stock: form.querySelector('[name="stock"]').value,
-        description: form.querySelector('[name="description"]').value,
-        image_preset: form.querySelector('[name="image_preset"]').value,
-        imageFile,
+      const idp = form.querySelector('[name="id_produk"]').value || null;
+      await api.saveProduk({
+        id_produk: idp,
+        id_toko: state.activeTokoId,
+        nama_produk: form.querySelector('[name="nama_produk"]').value,
+        kategori: form.querySelector('[name="kategori"]').value,
+        status_produk: form.querySelector('[name="status_produk"]').value,
+        harga: form.querySelector('[name="harga"]').value,
+        stok: form.querySelector('[name="stok"]').value,
+        deskripsi_produk: form.querySelector('[name="deskripsi_produk"]').value,
+        foto_preset: form.querySelector('[name="foto_preset"]').value,
+        fotoFile,
       });
-      state.editingProductId = null;
+      state.editingProdukId = null;
       await refreshSellerData();
-      await refreshCatalog();
-      showToast(id ? 'Produk berhasil diperbarui.' : 'Produk baru ditambahkan.', 'success');
+      await refreshKatalog();
+      showToast(idp ? 'Produk diperbarui.' : 'Produk baru ditambahkan.', 'success');
       render();
-      return;
-    }
-
-    // Admin Add Category
-    if (form.id === 'admin-category-form') {
-      await api.createCategory(form.querySelector('[name="name"]').value);
-      await refreshAdminData();
-      showToast('Kategori baru ditambahkan.', 'success');
-      render();
-      return;
-    }
-
-    // Admin Edit Category
-    if (form.dataset.action === 'save-category-edit') {
-      await api.updateCategory(Number(form.dataset.categoryId), form.querySelector('[name="name"]').value);
-      state.editingCategoryId = null;
-      await refreshAdminData();
-      showToast('Kategori diperbarui.', 'success');
-      render();
-      return;
     }
   } catch (err) {
     if (err.status === 409) {
@@ -1144,7 +1067,7 @@ async function handleSubmit(e) {
       };
       render();
     } else {
-      showToast(err.message || 'Gagal memproses aksi.', 'danger');
+      showToast(err.message || 'Gagal memproses permintaan.', 'danger');
     }
   }
 }
@@ -1152,14 +1075,19 @@ async function handleSubmit(e) {
 async function handleChange(e) {
   const el = e.target;
 
-  // Toggle simulasi stok conflict di checkout
   if (el.id === 'toggle-stock-conflict') {
     captureCheckoutDraft();
     state.simulateStockError = el.checked;
     return;
   }
 
-  // Upload bukti QRIS pembeli
+  if (el.id === 'toggle-optional-qris') {
+    captureCheckoutDraft();
+    state._checkoutDraft.useOptionalQris = el.checked;
+    render();
+    return;
+  }
+
   if (el.id === 'co-proof-file') {
     const file = el.files[0];
     const check = validateImageFile(file, 2);
@@ -1176,7 +1104,6 @@ async function handleChange(e) {
     return;
   }
 
-  // Seller file label updates
   if (el.id === 'st-permit-file' && el.files[0]) {
     const lbl = document.getElementById('st-permit-label');
     if (lbl) lbl.textContent = `Dipilih: ${el.files[0].name}`;
@@ -1193,45 +1120,23 @@ async function handleChange(e) {
     return;
   }
 
-  // Seller active store switcher
   if (el.id === 'seller-store-select') {
-    state.activeStoreId = Number(el.value);
-    state.editingProductId = null;
+    state.activeTokoId = Number(el.value);
+    state.editingProdukId = null;
     await refreshSellerData();
-    render();
-    return;
-  }
-
-  // Period filters
-  if (el.id === 'seller-report-period') {
-    state.sellerReportPeriod = el.value;
-    await refreshSellerData();
-    render();
-    return;
-  }
-  if (el.id === 'admin-report-period') {
-    state.adminReportPeriod = el.value;
-    await refreshAdminData();
     render();
   }
 }
 
-/* ---------------- INIT ---------------- */
 async function bootstrap() {
-  const initialPortal = document.body.dataset.initialPortal || 'customer';
-  state.portal = initialPortal;
-
-  await refreshCatalog();
-  if (initialPortal === 'seller' && state.user?.role === 'seller') {
-    await refreshSellerData();
-  } else if (initialPortal === 'admin') {
-    await refreshAdminData();
-  }
+  state.portal = document.body.dataset.initialPortal || 'customer';
+  await refreshKatalog();
+  if (state.portal === 'seller' && state.user?.role === 'seller') await refreshSellerData();
+  else if (state.portal === 'admin') await refreshAdminData();
 
   document.addEventListener('click', handleClick);
   document.addEventListener('submit', handleSubmit);
   document.addEventListener('change', handleChange);
-
   render();
 }
 
